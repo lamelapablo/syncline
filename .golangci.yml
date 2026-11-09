@@ -1,0 +1,22 @@
+version: "2"
+
+linters:
+  # Start from golangci-lint's standard set (errcheck, govet, ineffassign,
+  # staticcheck, unused) and add a few that catch common mistakes.
+  enable:
+    - bodyclose # HTTP response bodies must be closed
+    - errorlint # errors must be compared with errors.Is/As, not ==
+    - misspell
+    - nilerr # returning nil when an error was checked
+  settings:
+    errcheck:
+      # Writing CLI output to stdout/stderr: there is nothing useful to do if
+      # the terminal write fails, so these errors are deliberately ignored.
+      exclude-functions:
+        - fmt.Fprint
+        - fmt.Fprintf
+        - fmt.Fprintln
+
+formatters:
+  enable:
+    - gofmt
