@@ -1,0 +1,85 @@
+# Syncline
+
+A two-way OneDrive sync client for Linux, written in Go.
+
+> **Status:** early development. The command-line skeleton exists; sign-in and
+> file listing are in progress. Nothing syncs yet.
+
+## Goals
+
+- Keep a local folder and OneDrive in sync in both directions.
+- Work with personal Microsoft accounts and work or school (Microsoft Entra ID)
+  accounts.
+- Run quietly in the background on Linux, with a command-line interface first
+  and a desktop GUI later.
+
+## Usage
+
+```sh
+syncline login        # sign in to your Microsoft account
+syncline whoami       # show the signed-in account
+syncline ls [path]    # list files in a OneDrive folder (default: /)
+syncline help         # show help
+```
+
+Exit codes: `0` success, `1` the command failed, `2` invalid usage.
+
+## Development
+
+### Requirements
+
+- Go (see the version in `go.mod`)
+- [golangci-lint](https://golangci-lint.run/) v2
+
+On Arch-based distributions (such as CachyOS):
+
+```sh
+sudo pacman -S go golangci-lint
+```
+
+### Everyday commands
+
+Run all of these from the repository root.
+
+| Task | Command |
+| --- | --- |
+| Run without building | `go run ./cmd/syncline <command>` |
+| Build a binary | `go build -o syncline ./cmd/syncline` |
+| Run all tests | `go test ./...` |
+| Run tests verbosely | `go test -v ./...` |
+| Run one test | `go test -run 'TestRun/ls' ./internal/cli` |
+| Run tests with the race detector | `go test -race ./...` |
+| Test coverage summary | `go test -cover ./...` |
+| Coverage report in the browser | `go test -coverprofile=coverage.out ./... && go tool cover -html=coverage.out` |
+| Format code | `gofmt -w .` |
+| List unformatted files | `gofmt -l .` |
+| Static checks (built in) | `go vet ./...` |
+| Lint | `golangci-lint run` |
+| Tidy dependencies | `go mod tidy` |
+| Read package docs | `go doc ./internal/cli` |
+
+### Before every commit
+
+```sh
+gofmt -l . && go vet ./... && golangci-lint run && go test ./...
+```
+
+`gofmt -l .` must print nothing, and every other command must succeed.
+
+### Workflow
+
+- **Test-driven development:** write a failing test, make it pass with the
+  simplest code, then refactor.
+- **Small commits** using [Conventional Commits](https://www.conventionalcommits.org/),
+  for example `feat(auth): request device code` or `test(cli): cover unknown commands`.
+
+### Project layout
+
+```
+cmd/syncline/    program entry point (thin main)
+internal/cli/    command-line frontend
+internal/auth/   sign-in and token handling (planned)
+internal/graph/  Microsoft Graph API client (planned)
+```
+
+Code under `internal/` cannot be imported by other modules.
