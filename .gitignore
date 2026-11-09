@@ -1,0 +1,18 @@
+# Build output
+/syncline
+/bin/
+/dist/
+
+# Test and coverage artifacts
+*.test
+*.out
+coverage.html
+
+# Editors
+.vscode/
+.idea/
+*.swp
+
+# Local secrets never belong in the repo
+*.token.json
+.env
