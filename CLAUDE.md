@@ -125,7 +125,7 @@ Planned long-term shape:
 
 ## Roadmap
 
-1. Auth and listing: `login`, `whoami`, `ls [path]`, automatic token refresh.
+1. ~~Auth and listing: `login`, `whoami`, `ls [path]`, automatic token refresh.~~ Done.
 2. One-way download (cloud → local) using the `/delta` API.
 3. Upload local changes, including upload sessions for files over 4 MB.
 4. Two-way sync with a SQLite state store and conflict handling.

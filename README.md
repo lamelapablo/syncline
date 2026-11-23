@@ -2,9 +2,8 @@
 
 A two-way OneDrive sync client for Linux, written in Go.
 
-> **Status:** early development. `syncline login` and `syncline whoami`
-> work, and tokens refresh automatically; `ls` is in progress. Nothing syncs
-> yet.
+> **Status:** early development. Signing in, `whoami` and listing folders
+> with `ls` work, and tokens refresh automatically. Nothing syncs yet.
 
 ## Goals
 

@@ -106,3 +106,89 @@ type TokenSource interface {
 This keeps `graph` independent: its tests use a three-line fake that returns
 a fixed token, with no OAuth server involved, and nothing in `graph` changes
 if the way tokens are obtained ever does.
+
+## Listing a folder (`syncline ls`)
+
+`ListChildren` ([`drive.go`](../internal/graph/drive.go)) returns the files
+and folders inside a OneDrive folder, as `[]DriveItem`.
+
+### Addressing a folder by path
+
+Graph can address an item by its path, written between `root:` and `:`:
+
+| `syncline ls ...` | Request path |
+| --- | --- |
+| *(nothing)* or `/` | `/me/drive/root/children` |
+| `Documents` | `/me/drive/root:/Documents:/children` |
+| `Documents/Sub folder` | `/me/drive/root:/Documents/Sub%20folder:/children` |
+| `Música #1` | `/me/drive/root:/M%C3%BAsica%20%231:/children` |
+
+Each segment goes through `url.PathEscape`. Without it, a `#` in a folder
+name would be read as the start of a URL fragment and a `?` as the start of
+a query string, so the request would silently ask for the wrong folder.
+
+### Paging
+
+A folder can hold thousands of items, and Graph returns them in pages. Each
+page includes an `@odata.nextLink` with the URL of the next one, until the
+last page, which has none:
+
+```mermaid
+sequenceDiagram
+    participant LC as ListChildren
+    participant API as Microsoft Graph
+
+    LC->>API: GET /me/drive/root:/Photos:/children
+    API-->>LC: value: [200 items]<br/>@odata.nextLink: ...?$skiptoken=A
+    LC->>API: GET ...?$skiptoken=A
+    API-->>LC: value: [200 items]<br/>@odata.nextLink: ...?$skiptoken=B
+    LC->>API: GET ...?$skiptoken=B
+    API-->>LC: value: [57 items]<br/>(no nextLink: last page)
+    Note over LC: return all 457 items
+```
+
+### Never send the token elsewhere
+
+Every request carries `Authorization: Bearer <token>`. A next link is a URL
+that came from a server response, so `getURL` only follows URLs that start
+with `BaseURL`. Anything else is refused before the token is even fetched:
+
+```mermaid
+flowchart LR
+    url["URL to fetch"] --> check{"starts with<br/>BaseURL + '/'?"}
+    check -->|no| refuse[/"error: refusing to send credentials"/]
+    check -->|yes| send["attach token and send"]
+```
+
+### `DriveItem`
+
+```go
+type DriveItem struct {
+    ID           string
+    Name         string
+    Size         int64
+    LastModified time.Time
+    Folder       *Folder // set only for folders
+    File         *File   // set only for files
+}
+```
+
+Graph marks an item as a folder by *including* a `folder` object, and as a
+file by including a `file` object. Pointers model that exactly: `nil` means
+"not present". `IsFolder()` is just `i.Folder != nil`.
+
+### How the CLI shows it
+
+[`ls.go`](../internal/cli/ls.go) sorts folders first, then names ignoring
+case, and prints one line per item:
+
+```
+2026-11-20 14:03          -  Documents/
+2026-11-21 09:10     1.5 KB  notes.txt
+```
+
+- Times are shown in your local time zone (`App.Location`, which tests set
+  to UTC so the expected output never depends on the machine).
+- Sizes use binary units, 1 KB = 1024 bytes, as file managers do.
+- A `404` from Graph becomes `ls: <path>: no such folder`; other errors go
+  through `App.fail` like every command.

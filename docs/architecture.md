@@ -5,8 +5,8 @@
 ```mermaid
 flowchart TD
     mainPkg["cmd/syncline<br/><i>main.go</i><br/>wires everything together"]
-    cliPkg["internal/cli<br/><i>App, login, whoami</i><br/>parses commands, prints output"]
-    graphPkg["internal/graph<br/><i>Client, User</i><br/>Microsoft Graph requests"]
+    cliPkg["internal/cli<br/><i>App, login, whoami, ls</i><br/>parses commands, prints output"]
+    graphPkg["internal/graph<br/><i>Client, User, DriveItem</i><br/>Microsoft Graph requests"]
     authPkg["internal/auth<br/><i>Client, FileStore, TokenSource</i><br/>sign-in, token storage and refresh"]
     identity[("Microsoft identity platform<br/>login.microsoftonline.com")]
     graphApi[("Microsoft Graph<br/>graph.microsoft.com")]
@@ -28,7 +28,7 @@ flowchart TD
 | `cmd/syncline` | Builds the real dependencies and starts the CLI. Contains no logic. | Only to report setup errors |
 | `internal/cli` | Turns command-line arguments into actions and results into text. | Yes, it is the only one |
 | `internal/auth` | Device code flow, token persistence and refresh (`TokenSource`). | Never |
-| `internal/graph` | Authenticated requests to Microsoft Graph (`Me`, and soon files). | Never |
+| `internal/graph` | Authenticated requests to Microsoft Graph (`Me`, `ListChildren`). | Never |
 
 Code under `internal/` can only be imported from inside this module. That is
 enforced by the Go compiler.
@@ -71,6 +71,7 @@ classDiagram
     class GraphAPI {
         <<interface, internal/cli>>
         Me(ctx) User, error
+        ListChildren(ctx, path) DriveItem[], error
     }
     class GraphTokenSource["TokenSource"] {
         <<interface, internal/graph>>
@@ -96,6 +97,7 @@ classDiagram
         BaseURL string
         Tokens TokenSource
         Me(ctx) User, error
+        ListChildren(ctx, path) DriveItem[], error
     }
 
     App --> Authenticator : uses
