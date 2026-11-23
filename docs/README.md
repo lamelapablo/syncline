@@ -15,7 +15,9 @@ order:
    Microsoft Graph, paging, path escaping, and how errors reach the user.
 6. [Sync state](state.md): the SQLite database that remembers the drive
    between syncs, and how paths are rebuilt from parent IDs.
-7. [Testing](testing.md): how the code is tested without a network, a real
+7. [Trash](trash.md): how deleted items are moved to the desktop trash
+   instead of being deleted.
+8. [Testing](testing.md): how the code is tested without a network, a real
    clock or a real terminal.
 
 ## Viewing the diagrams
