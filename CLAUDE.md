@@ -58,7 +58,7 @@ Testing conventions:
 ```sh
 gofmt -l .        # must print nothing
 go vet ./...
-go test ./...
+go test -race ./... # race detector on: the code is meant for concurrent use
 golangci-lint run # config in .golangci.yml
 ```
 

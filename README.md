@@ -65,7 +65,7 @@ Run all of these from the repository root.
 ### Before every commit
 
 ```sh
-gofmt -l . && go vet ./... && golangci-lint run && go test ./...
+gofmt -l . && go vet ./... && golangci-lint run && go test -race ./...
 ```
 
 `gofmt -l .` must print nothing, and every other command must succeed.
