@@ -164,18 +164,23 @@ flowchart LR
 
 ```go
 type DriveItem struct {
-    ID           string
-    Name         string
-    Size         int64
-    LastModified time.Time
-    Folder       *Folder // set only for folders
-    File         *File   // set only for files
+    ID              string
+    Name            string
+    Size            int64
+    LastModified    time.Time
+    CTag            string         // changes whenever the content changes
+    ParentReference *ItemReference // the containing folder's ID
+    Folder          *Folder        // set only for folders
+    File            *File          // set only for files (with content hashes)
+    Root            *struct{}      // set only on the drive's root
+    Deleted         *Deleted       // set when a delta reports a deletion
 }
 ```
 
 Graph marks an item as a folder by *including* a `folder` object, and as a
 file by including a `file` object. Pointers model that exactly: `nil` means
-"not present". `IsFolder()` is just `i.Folder != nil`.
+"not present". `IsFolder()` is just `i.Folder != nil`, and `IsRoot()` and
+`IsDeleted()` work the same way.
 
 ### How the CLI shows it
 
@@ -192,3 +197,28 @@ case, and prints one line per item:
 - Sizes use binary units, 1 KB = 1024 bytes, as file managers do.
 - A `404` from Graph becomes `ls: <path>: no such folder`; other errors go
   through `App.fail` like every command.
+
+## Tracking changes (`Delta`)
+
+`Delta` ([`delta.go`](../internal/graph/delta.go)) asks Graph what changed in
+the whole drive. It is the basis of syncing:
+
+1. The first call, with an empty link, returns **every** item, page by page
+   (following `@odata.nextLink`, like `ListChildren`).
+2. The last page carries an `@odata.deltaLink` instead. Syncline saves it.
+3. The next call passes that link and gets **only what changed** since then:
+   new, modified, moved, renamed and deleted items.
+
+Things to know about delta responses:
+
+- **Parents come before children**, so a folder is always known before the
+  files inside it.
+- **Items have no path**, only `parentReference.id`. Paths have to be rebuilt
+  from the chain of parent IDs, which is why the sync state stores every
+  item's parent ID and name.
+- **Deleted items** come with a `deleted` facet and often nothing else useful
+  (no name, no parent), so the sync state is also needed to know what was
+  deleted.
+- If a saved link is too old, Graph answers `410 Gone`. `Delta` then returns
+  an error wrapping `ErrResyncRequired`, and the caller starts over with an
+  empty link.
