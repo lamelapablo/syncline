@@ -1,0 +1,20 @@
+# Syncline documentation
+
+These documents explain how the code works, with diagrams. Read them in this
+order:
+
+1. [Architecture](architecture.md): the packages, what each one does, and how
+   they depend on each other.
+2. [Sign-in flow](login-flow.md): what happens, step by step, when you run
+   `syncline login`.
+3. [Token storage](token-storage.md): where tokens live, how they are
+   protected, and why they are written atomically.
+4. [Testing](testing.md): how the code is tested without a network, a real
+   clock or a real terminal.
+
+## Viewing the diagrams
+
+The diagrams are written in [Mermaid](https://mermaid.js.org/). GitHub renders
+them automatically. In VS Code, install the **Markdown Preview Mermaid
+Support** extension (`bierner.markdown-mermaid`) and open the preview with
+`Ctrl+Shift+V`.

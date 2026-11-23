@@ -87,3 +87,5 @@ internal/graph/  Microsoft Graph API client (planned)
 ```
 
 Code under `internal/` cannot be imported by other modules.
+
+For how the code works, with diagrams, see [`docs/`](docs/README.md).

@@ -48,6 +48,10 @@ Testing conventions:
 - No `Co-Authored-By` or other AI attribution trailers in commit messages.
 - Default branch is `main`.
 - Keep `README.md` up to date when commands, setup steps or tooling change.
+- Keep `docs/` up to date: it explains the code with Mermaid diagrams for the
+  developer. When a change alters a flow, package or type shown there, update
+  the matching document in the same commit; add a new document for each new
+  major component.
 
 ### Checks before every commit
 
