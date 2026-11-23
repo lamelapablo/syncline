@@ -26,6 +26,7 @@ Commands:
   login        sign in to your Microsoft account
   whoami       show the signed-in account
   ls [path]    list files in a OneDrive folder (default: /)
+  pull         download changes from OneDrive into the sync folder
   help         show this help
 `
 
@@ -45,6 +46,9 @@ type App struct {
 	Auth   Authenticator // used by login
 	Tokens TokenSaver    // used by login
 	Graph  GraphAPI      // used by whoami and ls
+	Pull   PullFunc      // used by pull
+
+	SyncRoot string // local sync folder, shown in messages
 
 	Location *time.Location // time zone for displayed times; time.Local if nil
 }
@@ -66,6 +70,8 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return a.runLogin(ctx, rest)
 	case "whoami":
 		return a.runWhoami(ctx, rest)
+	case "pull":
+		return a.runPull(ctx, rest)
 	case "ls":
 		return a.runLs(ctx, rest)
 	default:

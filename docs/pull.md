@@ -149,6 +149,26 @@ OneDrive does not allow those, but trusting that would mean a buggy or
 malicious response could write outside `~/OneDrive` (for example a name of
 `../.bashrc`).
 
+## What you see
+
+```
+$ syncline pull
+Synced /home/ada/OneDrive
+  folders created  12
+  downloaded       348
+  moved            0
+  trashed          0
+```
+
+When nothing changed: `/home/ada/OneDrive is up to date.` If some items
+failed, the summary is still printed, followed by one line per failure on
+stderr, and the exit code is 1. The failed items are retried on the next
+pull.
+
+`main` builds the pull as a function (`cli.PullFunc`) that opens the state
+database, runs `Engine.Pull` and closes it again, so other commands never
+touch the database.
+
 ## Known limits (stage 2)
 
 - Local changes are not detected. A locally edited file is overwritten if it

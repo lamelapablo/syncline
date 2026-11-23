@@ -2,8 +2,9 @@
 
 A two-way OneDrive sync client for Linux, written in Go.
 
-> **Status:** early development. Signing in, `whoami` and listing folders
-> with `ls` work, and tokens refresh automatically. Nothing syncs yet.
+> **Status:** early development. One-way sync works: `syncline pull`
+> downloads OneDrive into `~/OneDrive` and keeps it up to date. Local changes
+> are not uploaded yet.
 
 ## Goals
 
@@ -19,6 +20,7 @@ A two-way OneDrive sync client for Linux, written in Go.
 syncline login        # sign in to your Microsoft account
 syncline whoami       # show the signed-in account
 syncline ls [path]    # list files in a OneDrive folder (default: /)
+syncline pull         # download OneDrive's changes into ~/OneDrive
 syncline help         # show help
 ```
 
@@ -27,6 +29,11 @@ Exit codes: `0` success, `1` the command failed, `2` invalid usage.
 `syncline login` prints a URL and a code. Open the URL in any browser, enter
 the code and sign in. The token is saved to `~/.config/syncline/token.json`
 (readable only by you); delete that file to sign out.
+
+`syncline pull` keeps its record of what was synced in
+`~/.local/state/syncline/state.db`. Files deleted on OneDrive are moved to
+the desktop trash, never deleted outright. Local edits are not detected yet,
+so treat `~/OneDrive` as read-only for now.
 
 ## Development
 
