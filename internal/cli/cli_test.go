@@ -46,18 +46,6 @@ func TestRun(t *testing.T) {
 			wantStdout: "Usage: syncline",
 		},
 		{
-			name:       "ls defaults to the root folder",
-			args:       []string{"ls"},
-			wantCode:   ExitError,
-			wantStderr: "ls /: not implemented",
-		},
-		{
-			name:       "ls accepts a path",
-			args:       []string{"ls", "Documents"},
-			wantCode:   ExitError,
-			wantStderr: "ls Documents: not implemented",
-		},
-		{
 			name:       "ls rejects more than one path",
 			args:       []string{"ls", "a", "b"},
 			wantCode:   ExitUsage,

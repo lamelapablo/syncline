@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/lamelapablo/syncline/internal/auth"
+	"github.com/lamelapablo/syncline/internal/graph"
 )
 
 // Exit codes returned by Run.
@@ -27,6 +29,13 @@ Commands:
   help         show this help
 `
 
+// GraphAPI is the part of Microsoft Graph the CLI uses.
+// *graph.Client implements it.
+type GraphAPI interface {
+	Me(ctx context.Context) (graph.User, error)
+	ListChildren(ctx context.Context, path string) ([]graph.DriveItem, error)
+}
+
 // App is the command-line frontend. Its fields are the dependencies the
 // commands need, so tests can replace each of them.
 type App struct {
@@ -35,7 +44,9 @@ type App struct {
 
 	Auth   Authenticator // used by login
 	Tokens TokenSaver    // used by login
-	Graph  GraphAPI      // used by whoami
+	Graph  GraphAPI      // used by whoami and ls
+
+	Location *time.Location // time zone for displayed times; time.Local if nil
 }
 
 // Run executes the command described by args (without the program name)
@@ -56,25 +67,11 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	case "whoami":
 		return a.runWhoami(ctx, rest)
 	case "ls":
-		return a.runLs(rest)
+		return a.runLs(ctx, rest)
 	default:
 		fmt.Fprintf(a.Stderr, "unknown command: %s\n\n%s", cmd, usageText)
 		return ExitUsage
 	}
-}
-
-func (a *App) runLs(args []string) int {
-	if len(args) > 1 {
-		fmt.Fprintln(a.Stderr, "ls: too many arguments")
-		return ExitUsage
-	}
-
-	path := "/"
-	if len(args) == 1 {
-		path = args[0]
-	}
-	fmt.Fprintf(a.Stderr, "ls %s: not implemented\n", path)
-	return ExitError
 }
 
 // fail reports err for the command cmd in a way the user can act on, and

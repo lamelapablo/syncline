@@ -14,11 +14,20 @@ import (
 // fakeGraph is a GraphAPI that returns canned results.
 type fakeGraph struct {
 	user graph.User
-	err  error
+	err  error // returned by Me
+
+	children   []graph.DriveItem
+	listErr    error  // returned by ListChildren
+	listedPath string // the path ListChildren received
 }
 
 func (f *fakeGraph) Me(ctx context.Context) (graph.User, error) {
 	return f.user, f.err
+}
+
+func (f *fakeGraph) ListChildren(ctx context.Context, path string) ([]graph.DriveItem, error) {
+	f.listedPath = path
+	return f.children, f.listErr
 }
 
 func TestWhoami(t *testing.T) {
