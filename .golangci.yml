@@ -16,6 +16,10 @@ linters:
         - fmt.Fprint
         - fmt.Fprintf
         - fmt.Fprintln
+        # Closing an HTTP response body after reading it cannot lose data.
+        # Close errors on *os.File are still checked: they can mean a failed
+        # write.
+        - (io.ReadCloser).Close
 
 formatters:
   enable:
