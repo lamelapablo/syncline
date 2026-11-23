@@ -28,7 +28,8 @@ flowchart TD
 | `cmd/syncline` | Builds the real dependencies and starts the CLI. Contains no logic. | Only to report setup errors |
 | `internal/cli` | Turns command-line arguments into actions and results into text. | Yes, it is the only one |
 | `internal/auth` | Device code flow, token persistence and refresh (`TokenSource`). | Never |
-| `internal/graph` | Authenticated requests to Microsoft Graph (`Me`, `ListChildren`). | Never |
+| `internal/graph` | Authenticated requests to Microsoft Graph (`Me`, `ListChildren`, `Delta`). | Never |
+| `internal/state` | SQLite record of the drive after the last sync: items and the delta link. | Never |
 
 Code under `internal/` can only be imported from inside this module. That is
 enforced by the Go compiler.

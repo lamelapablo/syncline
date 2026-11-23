@@ -20,6 +20,9 @@ linters:
         # Close errors on *os.File are still checked: they can mean a failed
         # write.
         - (io.ReadCloser).Close
+        # Errors from iterating rows are reported by rows.Err(), which is
+        # always checked; Close after that has nothing left to report.
+        - (*database/sql.Rows).Close
 
 formatters:
   enable:

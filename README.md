@@ -84,6 +84,7 @@ cmd/syncline/    program entry point (thin main)
 internal/cli/    command-line frontend
 internal/auth/   sign-in (device code flow) and token storage
 internal/graph/  Microsoft Graph API client
+internal/state/  SQLite sync state
 ```
 
 Code under `internal/` cannot be imported by other modules.
