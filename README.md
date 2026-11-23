@@ -2,8 +2,8 @@
 
 A two-way OneDrive sync client for Linux, written in Go.
 
-> **Status:** early development. The command-line skeleton exists; sign-in and
-> file listing are in progress. Nothing syncs yet.
+> **Status:** early development. `syncline login` works; `whoami` and `ls`
+> are in progress. Nothing syncs yet.
 
 ## Goals
 
@@ -23,6 +23,10 @@ syncline help         # show help
 ```
 
 Exit codes: `0` success, `1` the command failed, `2` invalid usage.
+
+`syncline login` prints a URL and a code. Open the URL in any browser, enter
+the code and sign in. The token is saved to `~/.config/syncline/token.json`
+(readable only by you); delete that file to sign out.
 
 ## Development
 
@@ -78,7 +82,7 @@ gofmt -l . && go vet ./... && golangci-lint run && go test ./...
 ```
 cmd/syncline/    program entry point (thin main)
 internal/cli/    command-line frontend
-internal/auth/   sign-in and token handling (planned)
+internal/auth/   sign-in (device code flow) and token storage
 internal/graph/  Microsoft Graph API client (planned)
 ```
 

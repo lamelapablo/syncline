@@ -102,8 +102,9 @@ Planned long-term shape:
 - Multi-tenant app registration named **Syncline**, in the developer's own
   Entra tenant. Supported accounts: any Entra ID tenant plus personal
   Microsoft accounts.
-- Public client (no client secret). The application (client) ID is not a
-  secret and can be committed.
+- Application (client) ID: `315f41cf-0840-4826-98b8-88f82d72ac09`
+  (`auth.DefaultClientID`). Public client, no client secret; the ID is not a
+  secret.
 - Authority: `https://login.microsoftonline.com/common/oauth2/v2.0/`.
 - Flow: device code (`/devicecode`, then poll `/token`). Never use ROPC.
 - Delegated scopes: `Files.ReadWrite offline_access User.Read`. Keep scopes
