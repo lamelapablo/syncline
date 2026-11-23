@@ -29,6 +29,9 @@ Commands:
 type App struct {
 	Stdout io.Writer // normal output
 	Stderr io.Writer // diagnostics, errors and usage on failure
+
+	Auth   Authenticator // used by login
+	Tokens TokenSaver    // used by login
 }
 
 // Run executes the command described by args (without the program name)
@@ -44,7 +47,9 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	case "help", "-h", "--help":
 		fmt.Fprint(a.Stdout, usageText)
 		return ExitOK
-	case "login", "whoami":
+	case "login":
+		return a.runLogin(ctx, rest)
+	case "whoami":
 		fmt.Fprintf(a.Stderr, "%s: not implemented\n", cmd)
 		return ExitError
 	case "ls":

@@ -3,10 +3,12 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/lamelapablo/syncline/internal/auth"
 	"github.com/lamelapablo/syncline/internal/cli"
 )
 
@@ -21,9 +23,17 @@ func run() int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	tokenPath, err := auth.DefaultTokenPath()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "syncline: %v\n", err)
+		return cli.ExitError
+	}
+
 	app := &cli.App{
 		Stdout: os.Stdout,
 		Stderr: os.Stderr,
+		Auth:   auth.NewClient(),
+		Tokens: auth.NewFileStore(tokenPath),
 	}
 	return app.Run(ctx, os.Args[1:])
 }

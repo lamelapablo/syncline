@@ -46,12 +46,6 @@ func TestRun(t *testing.T) {
 			wantStdout: "Usage: syncline",
 		},
 		{
-			name:       "login is not implemented yet",
-			args:       []string{"login"},
-			wantCode:   ExitError,
-			wantStderr: "login: not implemented",
-		},
-		{
 			name:       "whoami is not implemented yet",
 			args:       []string{"whoami"},
 			wantCode:   ExitError,
