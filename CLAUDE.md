@@ -116,6 +116,21 @@ Planned long-term shape:
 - Many work or school tenants block third-party consent; their IT has to grant
   admin consent. Develop and test with the personal Outlook account.
 
+## Sync decisions
+
+- **Local folder:** `~/OneDrive` by default.
+- **State:** SQLite via `modernc.org/sqlite` (pure Go, no cgo), in
+  `internal/state`. It stores the delta link and, for every known item, its
+  ID, parent ID, name and content tag, because delta responses do not include
+  item paths: paths are rebuilt from parent IDs.
+- **Remote deletions:** the local copy is moved to the freedesktop trash
+  (`~/.local/share/Trash`), never deleted outright, so nothing is lost while
+  local changes are not yet detected.
+- **Writes are atomic:** download to a temporary file in the destination
+  directory, then rename.
+- `/delta` can only be scoped to the drive root on work or school accounts,
+  so Syncline always tracks the whole drive.
+
 ## Security
 
 - Tokens are stored under `os.UserConfigDir()/syncline/` with file mode
@@ -128,7 +143,7 @@ Planned long-term shape:
 1. ~~Auth and listing: `login`, `whoami`, `ls [path]`, automatic token refresh.~~ Done.
 2. One-way download (cloud → local) using the `/delta` API.
 3. Upload local changes, including upload sessions for files over 4 MB.
-4. Two-way sync with a SQLite state store and conflict handling.
+4. Two-way sync and conflict handling.
 5. Daemon (systemd user service), file watching (inotify), and KDE
    integration.
 6. GUI frontend.
