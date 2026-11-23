@@ -4,8 +4,11 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+
+	"github.com/lamelapablo/syncline/internal/auth"
 )
 
 // Exit codes returned by Run.
@@ -32,6 +35,7 @@ type App struct {
 
 	Auth   Authenticator // used by login
 	Tokens TokenSaver    // used by login
+	Graph  GraphAPI      // used by whoami
 }
 
 // Run executes the command described by args (without the program name)
@@ -50,8 +54,7 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	case "login":
 		return a.runLogin(ctx, rest)
 	case "whoami":
-		fmt.Fprintf(a.Stderr, "%s: not implemented\n", cmd)
-		return ExitError
+		return a.runWhoami(ctx, rest)
 	case "ls":
 		return a.runLs(rest)
 	default:
@@ -71,5 +74,23 @@ func (a *App) runLs(args []string) int {
 		path = args[0]
 	}
 	fmt.Fprintf(a.Stderr, "ls %s: not implemented\n", path)
+	return ExitError
+}
+
+// fail reports err for the command cmd in a way the user can act on, and
+// returns the exit code for a failed command.
+func (a *App) fail(ctx context.Context, cmd string, err error) int {
+	switch {
+	case ctx.Err() != nil:
+		// An interrupted request produces a long HTTP error that merely ends
+		// in "context canceled"; say plainly what happened.
+		fmt.Fprintf(a.Stderr, "%s: canceled\n", cmd)
+	case errors.Is(err, auth.ErrNoToken):
+		fmt.Fprintf(a.Stderr, "%s: not signed in; run 'syncline login' first\n", cmd)
+	case errors.Is(err, auth.ErrSignInRequired):
+		fmt.Fprintf(a.Stderr, "%s: your session has expired; run 'syncline login' again\n", cmd)
+	default:
+		fmt.Fprintf(a.Stderr, "%s: %v\n", cmd, err)
+	}
 	return ExitError
 }

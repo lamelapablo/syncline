@@ -27,14 +27,7 @@ func (a *App) runLogin(ctx context.Context, args []string) int {
 	}
 
 	if err := a.login(ctx); err != nil {
-		// When the user interrupts, the error can be a long HTTP message
-		// that merely ends in "context canceled"; say plainly what happened.
-		if ctx.Err() != nil {
-			fmt.Fprintln(a.Stderr, "login: canceled")
-		} else {
-			fmt.Fprintf(a.Stderr, "login: %v\n", err)
-		}
-		return ExitError
+		return a.fail(ctx, "login", err)
 	}
 	fmt.Fprintln(a.Stdout, "Signed in.")
 	return ExitOK

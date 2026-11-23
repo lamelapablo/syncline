@@ -10,6 +10,7 @@ import (
 
 	"github.com/lamelapablo/syncline/internal/auth"
 	"github.com/lamelapablo/syncline/internal/cli"
+	"github.com/lamelapablo/syncline/internal/graph"
 )
 
 func main() {
@@ -29,11 +30,15 @@ func run() int {
 		return cli.ExitError
 	}
 
+	authClient := auth.NewClient()
+	store := auth.NewFileStore(tokenPath)
+
 	app := &cli.App{
 		Stdout: os.Stdout,
 		Stderr: os.Stderr,
-		Auth:   auth.NewClient(),
-		Tokens: auth.NewFileStore(tokenPath),
+		Auth:   authClient,
+		Tokens: store,
+		Graph:  graph.NewClient(auth.NewTokenSource(authClient, store)),
 	}
 	return app.Run(ctx, os.Args[1:])
 }

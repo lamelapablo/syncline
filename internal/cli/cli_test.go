@@ -46,12 +46,6 @@ func TestRun(t *testing.T) {
 			wantStdout: "Usage: syncline",
 		},
 		{
-			name:       "whoami is not implemented yet",
-			args:       []string{"whoami"},
-			wantCode:   ExitError,
-			wantStderr: "whoami: not implemented",
-		},
-		{
 			name:       "ls defaults to the root folder",
 			args:       []string{"ls"},
 			wantCode:   ExitError,
