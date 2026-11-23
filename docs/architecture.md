@@ -92,18 +92,18 @@ flowchart TD
     daemon["Daemon<br/>systemd user service"]
 
     subgraph core["Core packages (never print)"]
-        auth["internal/auth"]
-        graph["internal/graph<br/>Microsoft Graph client"]
-        sync["internal/sync<br/>sync engine"]
-        state["internal/state<br/>SQLite store"]
+        authPkg["internal/auth"]
+        graphPkg["internal/graph<br/>Microsoft Graph client"]
+        syncPkg["internal/sync<br/>sync engine"]
+        statePkg["internal/state<br/>SQLite store"]
     end
 
     cliF -. "IPC (D-Bus?)" .-> daemon
     gui -. "IPC (D-Bus?)" .-> daemon
-    daemon --> sync
-    sync --> graph
-    sync --> state
-    graph --> auth
+    daemon --> syncPkg
+    syncPkg --> graphPkg
+    syncPkg --> statePkg
+    graphPkg --> authPkg
 ```
 
 Dashed arrows are not decided yet. Until the daemon exists, the CLI calls the
