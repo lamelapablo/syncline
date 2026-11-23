@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"context"
 	"fmt"
 	"io"
 )
@@ -23,33 +24,40 @@ Commands:
   help         show this help
 `
 
-// Run executes the command described by args (without the program name),
-// writing normal output to stdout and diagnostics to stderr. It returns the
-// process exit code.
-func Run(args []string, stdout, stderr io.Writer) int {
+// App is the command-line frontend. Its fields are the dependencies the
+// commands need, so tests can replace each of them.
+type App struct {
+	Stdout io.Writer // normal output
+	Stderr io.Writer // diagnostics, errors and usage on failure
+}
+
+// Run executes the command described by args (without the program name)
+// and returns the process exit code. Canceling ctx (for example on Ctrl+C)
+// stops long-running commands.
+func (a *App) Run(ctx context.Context, args []string) int {
 	if len(args) == 0 {
-		fmt.Fprint(stderr, usageText)
+		fmt.Fprint(a.Stderr, usageText)
 		return ExitUsage
 	}
 
 	switch cmd, rest := args[0], args[1:]; cmd {
 	case "help", "-h", "--help":
-		fmt.Fprint(stdout, usageText)
+		fmt.Fprint(a.Stdout, usageText)
 		return ExitOK
 	case "login", "whoami":
-		fmt.Fprintf(stderr, "%s: not implemented\n", cmd)
+		fmt.Fprintf(a.Stderr, "%s: not implemented\n", cmd)
 		return ExitError
 	case "ls":
-		return runLs(rest, stderr)
+		return a.runLs(rest)
 	default:
-		fmt.Fprintf(stderr, "unknown command: %s\n\n%s", cmd, usageText)
+		fmt.Fprintf(a.Stderr, "unknown command: %s\n\n%s", cmd, usageText)
 		return ExitUsage
 	}
 }
 
-func runLs(args []string, stderr io.Writer) int {
+func (a *App) runLs(args []string) int {
 	if len(args) > 1 {
-		fmt.Fprintln(stderr, "ls: too many arguments")
+		fmt.Fprintln(a.Stderr, "ls: too many arguments")
 		return ExitUsage
 	}
 
@@ -57,6 +65,6 @@ func runLs(args []string, stderr io.Writer) int {
 	if len(args) == 1 {
 		path = args[0]
 	}
-	fmt.Fprintf(stderr, "ls %s: not implemented\n", path)
+	fmt.Fprintf(a.Stderr, "ls %s: not implemented\n", path)
 	return ExitError
 }
