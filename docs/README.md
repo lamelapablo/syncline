@@ -9,7 +9,9 @@ order:
    `syncline login`.
 3. [Token storage](token-storage.md): where tokens live, how they are
    protected, and why they are written atomically.
-4. [Testing](testing.md): how the code is tested without a network, a real
+4. [Token refresh](token-refresh.md): how expired access tokens are renewed
+   without signing in again.
+5. [Testing](testing.md): how the code is tested without a network, a real
    clock or a real terminal.
 
 ## Viewing the diagrams
