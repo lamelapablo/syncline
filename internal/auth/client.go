@@ -35,7 +35,9 @@ type Client struct {
 	Authority  string       // base URL of the OAuth 2.0 endpoints
 	HTTPClient *http.Client // http.DefaultClient if nil
 
-	now func() time.Time // time.Now if nil; replaced in tests
+	// Replaced in tests so they neither depend on the real clock nor wait.
+	now   func() time.Time                                 // time.Now if nil
+	sleep func(ctx context.Context, d time.Duration) error // sleepContext if nil
 }
 
 // NewClient returns a Client configured for the Syncline app registration.
@@ -66,6 +68,26 @@ func (c *Client) clock() time.Time {
 		return c.now()
 	}
 	return time.Now()
+}
+
+func (c *Client) wait(ctx context.Context, d time.Duration) error {
+	if c.sleep != nil {
+		return c.sleep(ctx, d)
+	}
+	return sleepContext(ctx, d)
+}
+
+// sleepContext waits for d, returning early with the context's error if ctx
+// is canceled first.
+func sleepContext(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-timer.C:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func (c *Client) httpClient() *http.Client {
