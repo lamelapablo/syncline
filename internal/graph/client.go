@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 )
 
 // DefaultBaseURL is the Microsoft Graph v1.0 endpoint.
@@ -61,12 +62,23 @@ type errorResponse struct {
 // get sends an authenticated GET request for path (relative to BaseURL) and
 // decodes the JSON response into out.
 func (c *Client) get(ctx context.Context, path string, out any) error {
+	return c.getURL(ctx, c.BaseURL+path, out)
+}
+
+// getURL is like get but takes an absolute URL, such as a next-page link
+// returned by Graph. The URL must be under BaseURL: the request carries the
+// access token, which must never be sent to another host.
+func (c *Client) getURL(ctx context.Context, rawURL string, out any) error {
+	if !strings.HasPrefix(rawURL, c.BaseURL+"/") {
+		return fmt.Errorf("refusing to send credentials to %q: not under %s", rawURL, c.BaseURL)
+	}
+
 	token, err := c.Tokens.AccessToken(ctx)
 	if err != nil {
 		return fmt.Errorf("getting access token: %w", err)
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
 	}
