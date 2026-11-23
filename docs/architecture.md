@@ -29,6 +29,8 @@ flowchart TD
 | `internal/cli` | Turns command-line arguments into actions and results into text. | Yes, it is the only one |
 | `internal/auth` | Device code flow, token persistence and refresh (`TokenSource`). | Never |
 | `internal/graph` | Authenticated requests to Microsoft Graph (`Me`, `ListChildren`, `Delta`). | Never |
+| `internal/engine` | The sync engine: `Pull` applies OneDrive's changes to the local folder. | Never |
+| `internal/trash` | Moves items to the freedesktop trash. | Never |
 | `internal/state` | SQLite record of the drive after the last sync: items and the delta link. | Never |
 
 Code under `internal/` can only be imported from inside this module. That is
@@ -131,7 +133,7 @@ flowchart TD
     subgraph core["Core packages (never print)"]
         authPkg["internal/auth"]
         graphPkg["internal/graph<br/>Microsoft Graph client"]
-        syncPkg["internal/sync<br/>sync engine"]
+        syncPkg["internal/engine<br/>sync engine"]
         statePkg["internal/state<br/>SQLite store"]
     end
 

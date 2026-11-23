@@ -90,8 +90,10 @@ cmd/syncline/        thin main: wires dependencies, calls internal/cli
 internal/cli/        command parsing and terminal output (CLI frontend)
 internal/auth/       OAuth 2.0 device code flow, token storage and refresh
 internal/graph/      Microsoft Graph API client
-internal/sync/       (planned) sync engine: local/remote/state comparison
-internal/state/      (planned) SQLite store of the last synced state
+internal/engine/     sync engine (named engine to avoid clashing with the
+                     standard library sync package)
+internal/state/      SQLite store of the last synced state
+internal/trash/      freedesktop.org trash
 ```
 
 Planned long-term shape:

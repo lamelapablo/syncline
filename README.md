@@ -84,7 +84,9 @@ cmd/syncline/    program entry point (thin main)
 internal/cli/    command-line frontend
 internal/auth/   sign-in (device code flow) and token storage
 internal/graph/  Microsoft Graph API client
+internal/engine/ sync engine (pull)
 internal/state/  SQLite sync state
+internal/trash/  freedesktop.org trash
 ```
 
 Code under `internal/` cannot be imported by other modules.
