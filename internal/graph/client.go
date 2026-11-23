@@ -85,11 +85,7 @@ func (c *Client) getURL(ctx context.Context, rawURL string, out any) error {
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 
-	httpClient := c.HTTPClient
-	if httpClient == nil {
-		httpClient = http.DefaultClient
-	}
-	resp, err := httpClient.Do(req)
+	resp, err := c.httpClient().Do(req)
 	if err != nil {
 		return err
 	}
@@ -102,6 +98,13 @@ func (c *Client) getURL(ctx context.Context, rawURL string, out any) error {
 		return fmt.Errorf("decoding response: %w", err)
 	}
 	return nil
+}
+
+func (c *Client) httpClient() *http.Client {
+	if c.HTTPClient != nil {
+		return c.HTTPClient
+	}
+	return http.DefaultClient
 }
 
 // readAPIError builds an *APIError from a failed response, using Graph's
