@@ -2,8 +2,9 @@
 
 A two-way OneDrive sync client for Linux, written in Go.
 
-> **Status:** early development. `syncline login` works; `whoami` and `ls`
-> are in progress. Nothing syncs yet.
+> **Status:** early development. `syncline login` and `syncline whoami`
+> work, and tokens refresh automatically; `ls` is in progress. Nothing syncs
+> yet.
 
 ## Goals
 
@@ -83,7 +84,7 @@ gofmt -l . && go vet ./... && golangci-lint run && go test -race ./...
 cmd/syncline/    program entry point (thin main)
 internal/cli/    command-line frontend
 internal/auth/   sign-in (device code flow) and token storage
-internal/graph/  Microsoft Graph API client (planned)
+internal/graph/  Microsoft Graph API client
 ```
 
 Code under `internal/` cannot be imported by other modules.

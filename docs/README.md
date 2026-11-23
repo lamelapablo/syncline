@@ -11,7 +11,9 @@ order:
    protected, and why they are written atomically.
 4. [Token refresh](token-refresh.md): how expired access tokens are renewed
    without signing in again.
-5. [Testing](testing.md): how the code is tested without a network, a real
+5. [Microsoft Graph client](graph-client.md): how `syncline whoami` uses
+   the token to call Microsoft Graph, and how errors reach the user.
+6. [Testing](testing.md): how the code is tested without a network, a real
    clock or a real terminal.
 
 ## Viewing the diagrams

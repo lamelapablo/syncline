@@ -4,17 +4,23 @@
 
 ```mermaid
 flowchart TD
-    main["cmd/syncline<br/><i>main.go</i><br/>wires everything together"]
-    cli["internal/cli<br/><i>App, Run, login</i><br/>parses commands, prints output"]
-    auth["internal/auth<br/><i>Client, FileStore</i><br/>sign-in and token storage"]
-    ms[("Microsoft identity platform<br/>login.microsoftonline.com")]
+    mainPkg["cmd/syncline<br/><i>main.go</i><br/>wires everything together"]
+    cliPkg["internal/cli<br/><i>App, login, whoami</i><br/>parses commands, prints output"]
+    graphPkg["internal/graph<br/><i>Client, User</i><br/>Microsoft Graph requests"]
+    authPkg["internal/auth<br/><i>Client, FileStore, TokenSource</i><br/>sign-in, token storage and refresh"]
+    identity[("Microsoft identity platform<br/>login.microsoftonline.com")]
+    graphApi[("Microsoft Graph<br/>graph.microsoft.com")]
     disk[("~/.config/syncline/token.json")]
 
-    main -->|creates and injects| cli
-    main -->|creates| auth
-    cli -->|calls through interfaces| auth
-    auth -->|HTTPS| ms
-    auth -->|reads / writes| disk
+    mainPkg -->|creates and injects| cliPkg
+    mainPkg -->|creates| authPkg
+    mainPkg -->|creates| graphPkg
+    cliPkg -->|calls through interfaces| authPkg
+    cliPkg -->|calls through interfaces| graphPkg
+    graphPkg -->|"asks for tokens through<br/>its TokenSource interface"| authPkg
+    authPkg -->|HTTPS| identity
+    graphPkg -->|HTTPS| graphApi
+    authPkg -->|reads / writes| disk
 ```
 
 | Package | Responsibility | Talks to the terminal? |
@@ -22,19 +28,23 @@ flowchart TD
 | `cmd/syncline` | Builds the real dependencies and starts the CLI. Contains no logic. | Only to report setup errors |
 | `internal/cli` | Turns command-line arguments into actions and results into text. | Yes, it is the only one |
 | `internal/auth` | Device code flow, token persistence and refresh (`TokenSource`). | Never |
+| `internal/graph` | Authenticated requests to Microsoft Graph (`Me`, and soon files). | Never |
 
 Code under `internal/` can only be imported from inside this module. That is
 enforced by the Go compiler.
 
 ## Dependency direction
 
-Dependencies point **inwards**: the CLI knows about `auth`, but `auth` knows
-nothing about the CLI. That is what will let a GUI reuse `auth` (and later the
-sync engine) without changes.
+Dependencies point **inwards**: the CLI knows about `auth` and `graph`, but
+neither of them knows about the CLI. That is what will let a GUI reuse them
+(and later the sync engine) without changes.
 
-The CLI does not depend on the concrete `*auth.Client` and `*auth.FileStore`
-types. It declares the small interfaces it needs, and `main` plugs in the real
-implementations:
+`graph` does not import `auth` at all. It only needs "something that gives me
+an access token", so it declares a one-method `TokenSource` interface, and
+`main` passes it an `*auth.TokenSource`.
+
+Likewise, the CLI does not depend on the concrete types. It declares the
+small interfaces it needs, and `main` plugs in the real implementations:
 
 ```mermaid
 classDiagram
@@ -46,6 +56,7 @@ classDiagram
         Stderr io.Writer
         Auth Authenticator
         Tokens TokenSaver
+        Graph GraphAPI
         Run(ctx, args) int
     }
     class Authenticator {
@@ -57,7 +68,15 @@ classDiagram
         <<interface, internal/cli>>
         Save(Token) error
     }
-    class Client {
+    class GraphAPI {
+        <<interface, internal/cli>>
+        Me(ctx) User, error
+    }
+    class GraphTokenSource["TokenSource"] {
+        <<interface, internal/graph>>
+        AccessToken(ctx) string, error
+    }
+    class AuthClient["Client"] {
         <<internal/auth>>
         ClientID string
         Authority string
@@ -68,15 +87,30 @@ classDiagram
         Save(Token) error
         Load() Token, error
     }
+    class AuthTokenSource["TokenSource"] {
+        <<internal/auth>>
+        AccessToken(ctx) string, error
+    }
+    class GraphClient["Client"] {
+        <<internal/graph>>
+        BaseURL string
+        Tokens TokenSource
+        Me(ctx) User, error
+    }
 
     App --> Authenticator : uses
     App --> TokenSaver : uses
-    Client ..|> Authenticator : satisfies
+    App --> GraphAPI : uses
+    AuthClient ..|> Authenticator : satisfies
     FileStore ..|> TokenSaver : satisfies
+    GraphClient ..|> GraphAPI : satisfies
+    GraphClient --> GraphTokenSource : uses
+    AuthTokenSource ..|> GraphTokenSource : satisfies
 ```
 
 In Go a type satisfies an interface just by having the right methods. There is
-no `implements` keyword, so `auth` does not even know these interfaces exist.
+no `implements` keyword, so `auth` and `graph` do not even know these
+interfaces exist.
 In tests, `cli` uses fakes that satisfy the same interfaces (see
 [Testing](testing.md)).
 
