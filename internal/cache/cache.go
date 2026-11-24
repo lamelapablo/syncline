@@ -1,0 +1,170 @@
+// Package cache keeps downloaded file contents on disk, one version per
+// file, so a file opened twice is downloaded once.
+package cache
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+)
+
+// Downloader fetches a file's content. *graph.Client implements it.
+type Downloader interface {
+	Download(ctx context.Context, id string, w io.Writer) (int64, error)
+}
+
+// tempPrefix starts the name of contents still being downloaded.
+const tempPrefix = ".tmp-"
+
+// Cache stores contents under Dir, as Dir/<hash of item ID>/<hash of cTag>.
+// Hashing makes any ID or cTag a safe file name, and keeping one directory
+// per item makes it easy to drop every version of it.
+//
+// A Cache is safe for concurrent use.
+type Cache struct {
+	Dir    string
+	Remote Downloader
+
+	mu       sync.Mutex
+	inflight map[string]*download // by content path
+}
+
+// download is a download in progress that other callers can wait for.
+type download struct {
+	done chan struct{} // closed when the download finishes
+	err  error         // valid once done is closed
+}
+
+// New returns a Cache that stores contents in dir and fetches them with
+// remote.
+func New(dir string, remote Downloader) *Cache {
+	return &Cache{Dir: dir, Remote: remote, inflight: make(map[string]*download)}
+}
+
+// DefaultDir returns $XDG_CACHE_HOME/syncline, usually ~/.cache/syncline.
+func DefaultDir() (string, error) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("finding cache directory: %w", err)
+	}
+	return filepath.Join(dir, "syncline"), nil
+}
+
+// Has reports whether the given version of the item is cached.
+func (c *Cache) Has(id, ctag string) bool {
+	_, err := os.Stat(c.contentPath(id, ctag))
+	return err == nil
+}
+
+// Get returns the path of the cached content of the item's version ctag,
+// downloading it first if needed. Concurrent calls for the same version
+// share one download. Older cached versions of the item are removed.
+func (c *Cache) Get(ctx context.Context, id, ctag string) (string, error) {
+	path := c.contentPath(id, ctag)
+	if _, err := os.Stat(path); err == nil {
+		return path, nil
+	}
+
+	c.mu.Lock()
+	dl, running := c.inflight[path]
+	if !running {
+		dl = &download{done: make(chan struct{})}
+		c.inflight[path] = dl
+	}
+	c.mu.Unlock()
+
+	if !running {
+		// We are the first caller: download, then tell everyone waiting.
+		dl.err = c.fetch(ctx, id, path)
+		c.mu.Lock()
+		delete(c.inflight, path)
+		c.mu.Unlock()
+		close(dl.done)
+	}
+
+	select {
+	case <-dl.done:
+		if dl.err != nil {
+			return "", dl.err
+		}
+		return path, nil
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+}
+
+// Remove drops every cached version of the item.
+func (c *Cache) Remove(id string) error {
+	return os.RemoveAll(c.itemDir(id))
+}
+
+// fetch downloads the item to a temporary file and renames it to path, then
+// removes the item's other versions.
+func (c *Cache) fetch(ctx context.Context, id, path string) (err error) {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, tempPrefix+"*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.Remove(tmp.Name()) // best-effort cleanup; report the real error
+		}
+	}()
+
+	if _, err := c.Remote.Download(ctx, id, tmp); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	return removeOthers(dir, filepath.Base(path))
+}
+
+// removeOthers deletes every finished file in dir except keep. Temporary
+// files are left alone: they may belong to a download still running.
+func removeOthers(dir, keep string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, e := range entries {
+		name := e.Name()
+		if name == keep || strings.HasPrefix(name, tempPrefix) {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dir, name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func (c *Cache) itemDir(id string) string {
+	return filepath.Join(c.Dir, hash(id))
+}
+
+func (c *Cache) contentPath(id, ctag string) string {
+	return filepath.Join(c.itemDir(id), hash(ctag))
+}
+
+func hash(s string) string {
+	sum := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(sum[:16]) // 128 bits is plenty to avoid clashes
+}
