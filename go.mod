@@ -2,7 +2,10 @@ module github.com/lamelapablo/syncline
 
 go 1.27.3
 
-require modernc.org/sqlite v1.63.0
+require (
+	github.com/hanwen/go-fuse/v2 v2.12.1
+	modernc.org/sqlite v1.63.0
+)
 
 require (
 	github.com/dustin/go-humanize v1.1.0 // indirect
