@@ -1,12 +1,16 @@
 package fusefs
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"testing"
@@ -193,5 +197,24 @@ func TestWritesAreRejected(t *testing.T) {
 	}
 	if err := os.Mkdir(filepath.Join(mnt, "NewFolder"), 0o755); !errors.Is(err, syscall.EROFS) {
 		t.Errorf("creating a folder: error = %v, want EROFS", err)
+	}
+}
+
+func TestFailMapsInterruptionsQuietly(t *testing.T) {
+	var logs bytes.Buffer
+	n := &node{fsys: &FS{Logger: slog.New(slog.NewTextHandler(&logs, nil))}, id: "x"}
+
+	if got := n.fail("lookup", fmt.Errorf("query: %w", context.Canceled)); got != syscall.EINTR {
+		t.Errorf("fail(canceled) = %v, want EINTR", got)
+	}
+	if logs.Len() != 0 {
+		t.Errorf("an interrupted request was logged: %s", logs.String())
+	}
+
+	if got := n.fail("lookup", errors.New("disk I/O error")); got != syscall.EIO {
+		t.Errorf("fail(other) = %v, want EIO", got)
+	}
+	if !strings.Contains(logs.String(), "disk I/O error") {
+		t.Errorf("a real failure was not logged; logs: %q", logs.String())
 	}
 }

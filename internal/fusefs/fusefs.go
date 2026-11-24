@@ -151,9 +151,14 @@ func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, s
 	return fs.NewLoopbackFile(fd), 0, fs.OK
 }
 
-// fail logs err and returns EIO, the generic "input/output error" programs
-// show when a file cannot be read.
+// fail turns err into the error number returned to the program. A request
+// the kernel interrupted (the program was stopped, or gave up waiting)
+// becomes EINTR and is not logged: nothing went wrong. Anything else is
+// logged and becomes EIO, the generic "input/output error".
 func (n *node) fail(op string, err error) syscall.Errno {
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return syscall.EINTR
+	}
 	n.fsys.logger().Error("filesystem operation failed", "op", op, "id", n.id, "err", err)
 	return syscall.EIO
 }
