@@ -2,15 +2,19 @@
 
 A two-way OneDrive sync client for Linux, written in Go.
 
-> **Status:** early development. One-way sync works: `syncline pull`
-> downloads OneDrive into `~/OneDrive` and keeps it up to date. Local changes
-> are not uploaded yet.
+> **Status:** early development. Sign-in, `whoami` and `ls` work. Next:
+> mounting OneDrive on `~/OneDrive` with files downloaded on demand, like
+> OneDrive's Files On-Demand on Windows (see
+> [docs/files-on-demand.md](docs/files-on-demand.md)). The `pull` command
+> (full download) still exists but is being replaced.
 
 ## Goals
 
 - Keep a local folder and OneDrive in sync in both directions.
 - Work with personal Microsoft accounts and work or school (Microsoft Entra ID)
   accounts.
+- Show every file without downloading it, and download content only when a
+  file is opened (files on demand).
 - Run quietly in the background on Linux, with a command-line interface first
   and a desktop GUI later.
 

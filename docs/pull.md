@@ -1,5 +1,10 @@
 # Pull: one-way sync from OneDrive
 
+> **Superseded.** Syncline is moving to [files on demand](files-on-demand.md),
+> which downloads a file only when it is opened. This engine will be removed
+> once the mount works; parts of it (delta handling, the state, downloads)
+> carry over.
+
 `syncline pull` makes `~/OneDrive` match OneDrive. It only goes one way:
 changes on OneDrive reach the local folder, while local changes are not
 detected or uploaded yet (that is stage 3). The logic lives in

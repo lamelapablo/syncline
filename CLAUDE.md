@@ -90,15 +90,17 @@ cmd/syncline/        thin main: wires dependencies, calls internal/cli
 internal/cli/        command parsing and terminal output (CLI frontend)
 internal/auth/       OAuth 2.0 device code flow, token storage and refresh
 internal/graph/      Microsoft Graph API client
-internal/engine/     sync engine (named engine to avoid clashing with the
-                     standard library sync package)
-internal/state/      SQLite store of the last synced state
-internal/trash/      freedesktop.org trash
+internal/state/      SQLite store of the drive's metadata
+internal/fusefs/     (planned) the FUSE filesystem mounted on ~/OneDrive
+internal/cache/      (planned) downloaded file contents
+internal/engine/     superseded full-download engine, to be removed
+internal/trash/      freedesktop.org trash, used only by engine
 ```
 
 Planned long-term shape:
 
-- A background **daemon** (systemd user service) that runs the sync engine.
+- A background **daemon** (systemd user service) that keeps the filesystem
+  mounted and the metadata fresh.
 - Frontends talk to the daemon: the CLI, and a GUI (KDE system tray and/or a
   settings window). The IPC mechanism is still to be decided; D-Bus is the
   leading candidate because it integrates natively with KDE.
@@ -118,20 +120,34 @@ Planned long-term shape:
 - Many work or school tenants block third-party consent; their IT has to grant
   admin consent. Develop and test with the personal Outlook account.
 
-## Sync decisions
+## Design: files on demand (FUSE)
 
-- **Local folder:** `~/OneDrive` by default.
-- **State:** SQLite via `modernc.org/sqlite` (pure Go, no cgo), in
-  `internal/state`. It stores the delta link and, for every known item, its
-  ID, parent ID, name and content tag, because delta responses do not include
-  item paths: paths are rebuilt from parent IDs.
-- **Remote deletions:** the local copy is moved to the freedesktop trash
-  (`~/.local/share/Trash`), never deleted outright, so nothing is lost while
-  local changes are not yet detected.
-- **Writes are atomic:** download to a temporary file in the destination
-  directory, then rename.
+Syncline works like OneDrive's *Files On-Demand* on Windows: every file is
+listed in `~/OneDrive`, but its content is only downloaded when it is opened.
+Linux has no equivalent of Windows' Cloud Files API, so Syncline implements
+a **FUSE filesystem** mounted on `~/OneDrive`.
+
+- **Library:** `github.com/hanwen/go-fuse/v2` (its `fs` package). Requires
+  `fusermount3`, from the `fuse3` package.
+- **Mount point:** `~/OneDrive`, which must be an empty directory.
+- **Metadata:** listing a folder never touches the network. The SQLite state
+  (`internal/state`) holds every item's ID, parent, name, size, modification
+  time and cTag, kept up to date with `/delta`: once at mount, then
+  periodically in the background. Paths are rebuilt from parent IDs, because
+  delta responses do not include them.
+- **Content cache:** `$XDG_CACHE_HOME/syncline/` (usually
+  `~/.cache/syncline/`). A file's content is downloaded on first open and
+  kept, keyed by item ID and cTag; a new cTag invalidates it.
+- **Remote deletions:** the item disappears from the listing and its cached
+  content is dropped.
 - `/delta` can only be scoped to the drive root on work or school accounts,
   so Syncline always tracks the whole drive.
+- **Trade-offs accepted:** when Syncline is not running, `~/OneDrive` is an
+  empty folder; without internet, only cached files can be opened.
+
+The earlier full-download design (`syncline pull`, `internal/engine`,
+`internal/trash`) is superseded. Its `graph`, `state` and download pieces are
+reused; the rest is removed once the mount replaces it.
 
 ## Security
 
@@ -143,9 +159,16 @@ Planned long-term shape:
 ## Roadmap
 
 1. ~~Auth and listing: `login`, `whoami`, `ls [path]`, automatic token refresh.~~ Done.
-2. One-way download (cloud → local) using the `/delta` API.
-3. Upload local changes, including upload sessions for files over 4 MB.
-4. Two-way sync and conflict handling.
-5. Daemon (systemd user service), file watching (inotify), and KDE
-   integration.
-6. GUI frontend.
+2. ~~Full one-way download (`pull`).~~ Superseded by files on demand; its
+   delta, state and download code is reused.
+3. Read-only mount: `syncline mount` lists the drive from the state and
+   downloads files into the cache when they are opened. Metadata refreshes
+   from `/delta` in the background.
+4. Writes: create, edit, rename and delete through the mount, uploaded to
+   OneDrive (upload sessions for files over 4 MB), with conflict handling.
+5. Offline and cache control: "always keep on this device", "free up space",
+   and a cache size limit.
+6. Daemon: systemd user service that mounts at login, with a D-Bus API.
+7. KDE integration: Dolphin overlay icons (cloud / downloaded), which need a
+   C++/Qt plugin, and context menu actions.
+8. GUI frontend.

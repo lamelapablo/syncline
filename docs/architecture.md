@@ -125,25 +125,29 @@ In tests, `cli` uses fakes that satisfy the same interfaces (see
 flowchart TD
     subgraph frontends["Frontends"]
         cliF["CLI<br/>internal/cli"]
-        gui["GUI<br/>KDE tray / settings window"]
+        gui["GUI / Dolphin plugin<br/>status icons, actions"]
     end
 
     daemon["Daemon<br/>systemd user service"]
 
     subgraph core["Core packages (never print)"]
-        authPkg["internal/auth"]
+        fusePkg["internal/fusefs<br/>FUSE filesystem on ~/OneDrive"]
+        cachePkg["internal/cache<br/>downloaded contents"]
+        statePkg["internal/state<br/>SQLite metadata"]
         graphPkg["internal/graph<br/>Microsoft Graph client"]
-        syncPkg["internal/engine<br/>sync engine"]
-        statePkg["internal/state<br/>SQLite store"]
+        authPkg["internal/auth"]
     end
 
     cliF -. "IPC (D-Bus?)" .-> daemon
     gui -. "IPC (D-Bus?)" .-> daemon
-    daemon --> syncPkg
-    syncPkg --> graphPkg
-    syncPkg --> statePkg
+    daemon --> fusePkg
+    fusePkg --> statePkg
+    fusePkg --> cachePkg
+    cachePkg --> graphPkg
+    statePkg -. "kept fresh by /delta" .- graphPkg
     graphPkg --> authPkg
 ```
 
-Dashed arrows are not decided yet. Until the daemon exists, the CLI calls the
-core packages directly.
+Dashed arrows to the daemon are not decided yet. Until the daemon exists,
+`syncline mount` runs the filesystem in the foreground. See
+[Files on demand](files-on-demand.md) for the design.
