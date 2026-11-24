@@ -4,15 +4,19 @@ package main
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/signal"
 	"path/filepath"
 	"syscall"
 
 	"github.com/lamelapablo/syncline/internal/auth"
+	"github.com/lamelapablo/syncline/internal/cache"
 	"github.com/lamelapablo/syncline/internal/cli"
 	"github.com/lamelapablo/syncline/internal/engine"
 	"github.com/lamelapablo/syncline/internal/graph"
+	"github.com/lamelapablo/syncline/internal/meta"
+	"github.com/lamelapablo/syncline/internal/mount"
 	"github.com/lamelapablo/syncline/internal/state"
 	"github.com/lamelapablo/syncline/internal/trash"
 )
@@ -52,6 +56,7 @@ func run() int {
 		Tokens:   tokens,
 		Graph:    graphClient,
 		Pull:     newPull(graphClient, syncRoot),
+		Mount:    newMount(graphClient, syncRoot),
 		SyncRoot: syncRoot,
 	}
 	return app.Run(ctx, os.Args[1:])
@@ -82,5 +87,40 @@ func newPull(remote engine.Remote, syncRoot string) cli.PullFunc {
 
 		e := &engine.Engine{Remote: remote, State: store, Trash: homeTrash, Root: syncRoot}
 		return e.Pull(ctx)
+	}
+}
+
+// newMount returns a function that opens the state and the content cache and
+// runs the files-on-demand service on syncRoot until its context ends.
+func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
+	return func(ctx context.Context, ready func()) (err error) {
+		statePath, err := state.DefaultPath()
+		if err != nil {
+			return err
+		}
+		store, err := state.Open(ctx, statePath)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if cerr := store.Close(); cerr != nil && err == nil {
+				err = fmt.Errorf("closing state: %w", cerr)
+			}
+		}()
+
+		cacheDir, err := cache.DefaultDir()
+		if err != nil {
+			return err
+		}
+
+		svc := &mount.Service{
+			Dir:       syncRoot,
+			State:     store,
+			Refresher: &meta.Refresher{Remote: client, State: store},
+			Cache:     cache.New(cacheDir, client),
+			Logger:    slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
+			OnReady:   ready,
+		}
+		return svc.Run(ctx)
 	}
 }
