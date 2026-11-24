@@ -1,0 +1,168 @@
+// Package meta keeps the metadata in the state database (names, folders,
+// sizes, dates, content tags) in step with OneDrive, using the delta API.
+// It never downloads file contents.
+package meta
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/lamelapablo/syncline/internal/graph"
+	"github.com/lamelapablo/syncline/internal/state"
+)
+
+// Remote is the part of OneDrive the refresher needs. *graph.Client
+// implements it.
+type Remote interface {
+	Delta(ctx context.Context, link string) (graph.DeltaResult, error)
+}
+
+// Refresher applies OneDrive's changes to the state database.
+type Refresher struct {
+	Remote Remote
+	State  *state.Store
+}
+
+// Result says what a refresh changed, so callers can drop cached contents.
+type Result struct {
+	Changed []string // files whose content changed (new cTag)
+	Removed []string // items that no longer exist, including folder contents
+	Skipped int      // items ignored because of unsafe names
+}
+
+// Refresh fetches the changes since the last refresh and applies them, all
+// in one transaction: either every change and the new delta link are saved,
+// or nothing is.
+func (r *Refresher) Refresh(ctx context.Context) (Result, error) {
+	link, err := r.State.DeltaLink(ctx)
+	if err != nil {
+		return Result{}, err
+	}
+	changes, err := r.Remote.Delta(ctx, link)
+	if errors.Is(err, graph.ErrResyncRequired) {
+		link = ""
+		changes, err = r.Remote.Delta(ctx, link)
+	}
+	if err != nil {
+		return Result{}, err
+	}
+	// A listing from an empty link contains every item that exists, but no
+	// deletions: anything stored that it does not mention must be swept.
+	fullListing := link == ""
+
+	var res Result
+	err = r.State.InTx(ctx, func(tx *state.Store) error {
+		res = Result{}
+		seen := make(map[string]bool, len(changes.Items))
+		for _, item := range changes.Items {
+			seen[item.ID] = true
+			if err := apply(ctx, tx, item, &res); err != nil {
+				return err
+			}
+		}
+		if fullListing {
+			if err := sweep(ctx, tx, seen, &res); err != nil {
+				return err
+			}
+		}
+		return tx.SetDeltaLink(ctx, changes.DeltaLink)
+	})
+	if err != nil {
+		return Result{}, fmt.Errorf("saving drive changes: %w", err)
+	}
+	return res, nil
+}
+
+func apply(ctx context.Context, tx *state.Store, item graph.DriveItem, res *Result) error {
+	switch {
+	case item.IsRoot():
+		return tx.PutItem(ctx, state.Item{ID: item.ID, IsFolder: true})
+	case item.IsDeleted():
+		return remove(ctx, tx, item.ID, res)
+	case !safeName(item.Name) || item.ParentReference == nil:
+		res.Skipped++
+		return nil
+	}
+
+	known, err := tx.Item(ctx, item.ID)
+	switch {
+	case err == nil:
+		if !item.IsFolder() && known.CTag != item.CTag {
+			res.Changed = append(res.Changed, item.ID)
+		}
+	case !errors.Is(err, state.ErrNotFound):
+		return err
+	}
+
+	return tx.PutItem(ctx, state.Item{
+		ID:       item.ID,
+		ParentID: item.ParentReference.ID,
+		Name:     item.Name,
+		IsFolder: item.IsFolder(),
+		Size:     item.Size,
+		ModTime:  item.LastModified,
+		CTag:     item.CTag,
+	})
+}
+
+// remove deletes an item and everything inside it, recording every ID.
+func remove(ctx context.Context, tx *state.Store, id string, res *Result) error {
+	ids, err := subtree(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if len(ids) == 0 {
+		return nil // never stored: nothing to do
+	}
+	res.Removed = append(res.Removed, ids...)
+	return tx.DeleteItem(ctx, id)
+}
+
+// subtree returns id and the IDs of everything below it, or nothing if id
+// is not stored.
+func subtree(ctx context.Context, tx *state.Store, id string) ([]string, error) {
+	if _, err := tx.Item(ctx, id); errors.Is(err, state.ErrNotFound) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+
+	ids := []string{id}
+	for i := 0; i < len(ids); i++ { // ids grows as children are found
+		children, err := tx.Children(ctx, ids[i])
+		if err != nil {
+			return nil, err
+		}
+		for _, c := range children {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids, nil
+}
+
+// sweep removes every stored item a full listing did not mention.
+func sweep(ctx context.Context, tx *state.Store, seen map[string]bool, res *Result) error {
+	ids, err := tx.IDs(ctx)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		res.Removed = append(res.Removed, id)
+		if err := tx.DeleteItem(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// safeName reports whether a name from the server can be used as a single
+// path component. OneDrive never sends such names, but the filesystem must
+// not depend on that: a name like "../x" would point outside its folder.
+func safeName(name string) bool {
+	return name != "" && name != "." && name != ".." && !strings.ContainsAny(name, "/\x00")
+}

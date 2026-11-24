@@ -298,6 +298,28 @@ func (s *Store) DeleteItem(ctx context.Context, id string) error {
 	return nil
 }
 
+// IDs returns the IDs of every stored item, in no particular order.
+func (s *Store) IDs(ctx context.Context) ([]string, error) {
+	rows, err := s.q.QueryContext(ctx, `SELECT id FROM items`)
+	if err != nil {
+		return nil, fmt.Errorf("listing item IDs: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("listing item IDs: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("listing item IDs: %w", err)
+	}
+	return ids, nil
+}
+
 // maxDepth guards against a parent cycle making Path loop forever.
 const maxDepth = 1000
 

@@ -319,3 +319,18 @@ func TestOpenMigratesVersionZeroDatabase(t *testing.T) {
 		t.Errorf("user_version = %d, %v; want %d", version, err, len(migrations))
 	}
 }
+
+func TestIDs(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTestStore(t)
+	putTree(t, s)
+
+	got, err := s.IDs(ctx)
+	if err != nil {
+		t.Fatalf("IDs() error = %v", err)
+	}
+	slices.Sort(got)
+	if want := []string{"docs", "notes", "report", "root", "work"}; !slices.Equal(got, want) {
+		t.Errorf("IDs() = %v, want %v", got, want)
+	}
+}

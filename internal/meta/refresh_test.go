@@ -1,0 +1,232 @@
+package meta
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/lamelapablo/syncline/internal/graph"
+	"github.com/lamelapablo/syncline/internal/state"
+)
+
+type fakeRemote struct {
+	results []graph.DeltaResult
+	errs    []error
+	links   []string
+}
+
+func (f *fakeRemote) Delta(ctx context.Context, link string) (graph.DeltaResult, error) {
+	call := len(f.links)
+	f.links = append(f.links, link)
+	if call < len(f.errs) && f.errs[call] != nil {
+		return graph.DeltaResult{}, f.errs[call]
+	}
+	if call >= len(f.results) {
+		return graph.DeltaResult{}, fmt.Errorf("unexpected Delta call #%d", call+1)
+	}
+	return f.results[call], nil
+}
+
+var mtime = time.Date(2026, 11, 20, 14, 3, 0, 0, time.UTC)
+
+func root() graph.DriveItem {
+	return graph.DriveItem{ID: "root", Root: &struct{}{}, Folder: &graph.Folder{}}
+}
+
+func folder(id, parent, name string) graph.DriveItem {
+	return graph.DriveItem{ID: id, Name: name, Folder: &graph.Folder{}, LastModified: mtime,
+		ParentReference: &graph.ItemReference{ID: parent}}
+}
+
+func file(id, parent, name, ctag string, size int64) graph.DriveItem {
+	return graph.DriveItem{ID: id, Name: name, CTag: ctag, Size: size, File: &graph.File{},
+		LastModified: mtime, ParentReference: &graph.ItemReference{ID: parent}}
+}
+
+func deleted(id string) graph.DriveItem {
+	return graph.DriveItem{ID: id, Deleted: &graph.Deleted{}}
+}
+
+func initial() graph.DeltaResult {
+	return graph.DeltaResult{
+		Items: []graph.DriveItem{
+			root(),
+			folder("docs", "root", "Docs"),
+			file("report", "docs", "report.pdf", "r1", 2048),
+			file("notes", "root", "notes.txt", "n1", 8),
+		},
+		DeltaLink: "link-1",
+	}
+}
+
+func newTestRefresher(t *testing.T, remote *fakeRemote) (*Refresher, *state.Store) {
+	t.Helper()
+	st, err := state.Open(context.Background(), filepath.Join(t.TempDir(), "state.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	return &Refresher{Remote: remote, State: st}, st
+}
+
+func refresh(t *testing.T, r *Refresher) Result {
+	t.Helper()
+	res, err := r.Refresh(context.Background())
+	if err != nil {
+		t.Fatalf("Refresh() error = %v", err)
+	}
+	return res
+}
+
+func TestRefreshInitial(t *testing.T) {
+	r, st := newTestRefresher(t, &fakeRemote{results: []graph.DeltaResult{initial()}})
+	ctx := context.Background()
+
+	res := refresh(t, r)
+
+	got, err := st.Item(ctx, "report")
+	if err != nil {
+		t.Fatalf("Item(report) error = %v", err)
+	}
+	want := state.Item{ID: "report", ParentID: "docs", Name: "report.pdf", Size: 2048, ModTime: mtime, CTag: "r1"}
+	if got != want {
+		t.Errorf("Item(report) = %+v\nwant %+v", got, want)
+	}
+	if p, _ := st.Path(ctx, "report"); p != "Docs/report.pdf" {
+		t.Errorf("Path(report) = %q", p)
+	}
+	if link, _ := st.DeltaLink(ctx); link != "link-1" {
+		t.Errorf("DeltaLink = %q, want link-1", link)
+	}
+	if len(res.Changed) != 0 || len(res.Removed) != 0 {
+		t.Errorf("Result = %+v, want nothing changed or removed on a first refresh", res)
+	}
+}
+
+func TestRefreshIncremental(t *testing.T) {
+	remote := &fakeRemote{results: []graph.DeltaResult{
+		initial(),
+		{
+			Items: []graph.DriveItem{
+				file("notes", "root", "notes.txt", "n2", 12),     // new content
+				folder("docs", "root", "Documents"),              // renamed
+				file("report", "docs", "report.pdf", "r1", 2048), // same content
+				deleted("gone-before-we-saw-it"),
+			},
+			DeltaLink: "link-2",
+		},
+	}}
+	r, st := newTestRefresher(t, remote)
+	ctx := context.Background()
+	refresh(t, r)
+
+	res := refresh(t, r)
+
+	if remote.links[1] != "link-1" {
+		t.Errorf("second Delta used link %q, want link-1", remote.links[1])
+	}
+	if !slices.Equal(res.Changed, []string{"notes"}) {
+		t.Errorf("Changed = %v, want [notes]", res.Changed)
+	}
+	if p, _ := st.Path(ctx, "report"); p != "Documents/report.pdf" {
+		t.Errorf("Path(report) after rename = %q", p)
+	}
+	if it, _ := st.Item(ctx, "notes"); it.Size != 12 || it.CTag != "n2" {
+		t.Errorf("notes = %+v, want size 12 and cTag n2", it)
+	}
+}
+
+func TestRefreshDeletion(t *testing.T) {
+	r, st := newTestRefresher(t, &fakeRemote{results: []graph.DeltaResult{
+		initial(),
+		{Items: []graph.DriveItem{deleted("docs")}, DeltaLink: "link-2"},
+	}})
+	ctx := context.Background()
+	refresh(t, r)
+
+	res := refresh(t, r)
+
+	slices.Sort(res.Removed)
+	if want := []string{"docs", "report"}; !slices.Equal(res.Removed, want) {
+		t.Errorf("Removed = %v, want the folder and the file inside it %v", res.Removed, want)
+	}
+	if _, err := st.Item(ctx, "report"); !errors.Is(err, state.ErrNotFound) {
+		t.Errorf("report still stored after its folder was deleted (err = %v)", err)
+	}
+}
+
+func TestRefreshResyncRemovesVanishedItems(t *testing.T) {
+	fresh := initial()
+	fresh.Items = fresh.Items[:3] // notes.txt was deleted while the link was stale
+	fresh.DeltaLink = "link-fresh"
+	remote := &fakeRemote{
+		results: []graph.DeltaResult{initial(), {}, fresh},
+		errs:    []error{nil, fmt.Errorf("delta: %w", graph.ErrResyncRequired)},
+	}
+	r, st := newTestRefresher(t, remote)
+	ctx := context.Background()
+	refresh(t, r)
+
+	res := refresh(t, r)
+
+	if !slices.Equal(remote.links, []string{"", "link-1", ""}) {
+		t.Errorf("Delta links = %q, want a fresh listing after the resync error", remote.links)
+	}
+	if !slices.Equal(res.Removed, []string{"notes"}) {
+		t.Errorf("Removed = %v, want [notes], which the fresh listing no longer has", res.Removed)
+	}
+	if _, err := st.Item(ctx, "notes"); !errors.Is(err, state.ErrNotFound) {
+		t.Errorf("notes still stored (err = %v)", err)
+	}
+	if link, _ := st.DeltaLink(ctx); link != "link-fresh" {
+		t.Errorf("DeltaLink = %q, want link-fresh", link)
+	}
+}
+
+func TestRefreshSkipsUnsafeNames(t *testing.T) {
+	r, st := newTestRefresher(t, &fakeRemote{results: []graph.DeltaResult{{
+		Items: []graph.DriveItem{
+			root(),
+			file("evil", "root", "../x", "e", 1),
+			file("dots", "root", "..", "d", 1),
+			file("ok", "root", "ok.txt", "o", 1),
+		},
+		DeltaLink: "link-1",
+	}}})
+	ctx := context.Background()
+
+	res := refresh(t, r)
+
+	if res.Skipped != 2 {
+		t.Errorf("Skipped = %d, want 2", res.Skipped)
+	}
+	for _, id := range []string{"evil", "dots"} {
+		if _, err := st.Item(ctx, id); !errors.Is(err, state.ErrNotFound) {
+			t.Errorf("unsafe item %s was stored (err = %v)", id, err)
+		}
+	}
+	if _, err := st.Item(ctx, "ok"); err != nil {
+		t.Errorf("Item(ok) error = %v", err)
+	}
+}
+
+func TestRefreshErrorChangesNothing(t *testing.T) {
+	boom := errors.New("network down")
+	r, st := newTestRefresher(t, &fakeRemote{
+		results: []graph.DeltaResult{initial()},
+		errs:    []error{nil, boom},
+	})
+	ctx := context.Background()
+	refresh(t, r)
+
+	if _, err := r.Refresh(ctx); !errors.Is(err, boom) {
+		t.Errorf("Refresh() error = %v, want %v", err, boom)
+	}
+	if link, _ := st.DeltaLink(ctx); link != "link-1" {
+		t.Errorf("DeltaLink = %q after a failed refresh, want link-1 kept", link)
+	}
+}
