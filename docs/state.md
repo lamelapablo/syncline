@@ -36,14 +36,20 @@ erDiagram
         TEXT parent_id "NULL for the root"
         TEXT name "empty for the root"
         INTEGER is_folder "0 or 1"
-        TEXT ctag "content tag of the version on disk"
+        INTEGER size "bytes"
+        INTEGER mtime_ns "modified, Unix nanoseconds"
+        TEXT ctag "content tag"
     }
     items |o--o{ items : "parent_id → id"
 ```
 
 - `meta` is a small key-value table. Today it holds only the delta link.
-- `items` holds one row per known file or folder. There is an index on
-  `parent_id`, because the subtree queries below look up children by parent.
+- `items` holds one row per known file or folder. An index on
+  `(parent_id, name)` makes the two questions a filesystem asks constantly
+  fast: "what is in this folder?" (`Children`) and "is there an entry called
+  X in this folder?" (`Child`). `RootID` finds the one row with no parent.
+- `size` and `mtime_ns` are what Dolphin shows as size and date. Times are
+  stored as Unix nanoseconds, with 0 meaning "unknown".
 - `ctag` is OneDrive's content tag. When a delta reports an item whose `cTag`
   differs from the stored one, its content changed and must be downloaded
   again; a rename alone changes the name but not the `cTag`.
@@ -115,6 +121,30 @@ This works because every method uses `s.q`, a small `querier` interface that
 both `*sql.DB` and `*sql.Tx` satisfy. Outside a transaction `q` is the
 database; inside `InTx`, the callback receives a `Store` whose `q` is the
 transaction.
+
+## Schema migrations
+
+The schema changes as Syncline grows, but a database created by an older
+version must keep working. SQLite keeps a free integer in every database
+file, `PRAGMA user_version`, which Syncline uses as the schema version.
+`migrations` in `store.go` is a list of SQL scripts; entry *n* takes the
+schema from version *n* to *n + 1*.
+
+```mermaid
+flowchart TD
+    open([Open]) --> read["read PRAGMA user_version"]
+    read --> newer{"newer than the<br/>known migrations?"}
+    newer -->|yes| refuse[/"error: database from a newer Syncline"/]
+    newer -->|no| loop{"version < len(migrations)?"}
+    loop -->|yes| apply["in one transaction:<br/>run migrations[version]<br/>set user_version = version + 1"]
+    apply --> loop
+    loop -->|no| ready([ready])
+```
+
+Each step runs in a transaction together with its version bump, so a crash
+can never leave a half-migrated database with a version that claims
+otherwise. Migrations that have shipped are never edited; a change always
+goes in a new entry at the end.
 
 ## Settings applied on open
 

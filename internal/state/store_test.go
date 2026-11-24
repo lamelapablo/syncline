@@ -2,9 +2,12 @@ package state
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
+	"time"
 )
 
 func openTestStore(t *testing.T) (*Store, string) {
@@ -204,5 +207,115 @@ func TestInTxCommits(t *testing.T) {
 	}
 	if _, err := s.Item(ctx, "a"); err != nil {
 		t.Errorf("Item() after commit error = %v", err)
+	}
+}
+
+func TestItemKeepsSizeAndModTime(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTestStore(t)
+	mod := time.Date(2026, 11, 20, 14, 3, 7, 123456789, time.UTC)
+	want := Item{ID: "a", ParentID: "root", Name: "a.txt", Size: 1234, ModTime: mod, CTag: "c"}
+
+	if err := s.PutItem(ctx, want); err != nil {
+		t.Fatalf("PutItem() error = %v", err)
+	}
+	got, err := s.Item(ctx, "a")
+	if err != nil {
+		t.Fatalf("Item() error = %v", err)
+	}
+	if got.Size != 1234 || !got.ModTime.Equal(mod) {
+		t.Errorf("Item() = %+v, want size 1234 and modified %v", got, mod)
+	}
+}
+
+func TestChildren(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTestStore(t)
+	putTree(t, s)
+
+	got, err := s.Children(ctx, "docs")
+	if err != nil {
+		t.Fatalf("Children() error = %v", err)
+	}
+	var names []string
+	for _, it := range got {
+		names = append(names, it.Name)
+	}
+	if want := []string{"Work", "notes.txt"}; !slices.Equal(names, want) {
+		t.Errorf("Children(docs) names = %v, want %v", names, want)
+	}
+
+	if got, err := s.Children(ctx, "report"); err != nil || len(got) != 0 {
+		t.Errorf("Children(file) = %v, %v; want none", got, err)
+	}
+}
+
+func TestChild(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTestStore(t)
+	putTree(t, s)
+
+	got, err := s.Child(ctx, "docs", "notes.txt")
+	if err != nil || got.ID != "notes" {
+		t.Errorf("Child(docs, notes.txt) = %+v, %v; want the notes item", got, err)
+	}
+	if _, err := s.Child(ctx, "docs", "missing.txt"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Child(missing) error = %v, want %v", err, ErrNotFound)
+	}
+}
+
+func TestRootID(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTestStore(t)
+
+	if _, err := s.RootID(ctx); !errors.Is(err, ErrNotFound) {
+		t.Errorf("RootID() on an empty store error = %v, want %v", err, ErrNotFound)
+	}
+	putTree(t, s)
+	if got, err := s.RootID(ctx); err != nil || got != "root" {
+		t.Errorf("RootID() = %q, %v; want root", got, err)
+	}
+}
+
+func TestOpenMigratesVersionZeroDatabase(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "state.db")
+
+	// A database as created before schema versions existed.
+	old, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = old.Exec(`
+		CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+		CREATE TABLE items (id TEXT PRIMARY KEY, parent_id TEXT, name TEXT NOT NULL,
+		                    is_folder INTEGER NOT NULL, ctag TEXT NOT NULL);
+		INSERT INTO items VALUES ('root', NULL, '', 1, '');
+		INSERT INTO meta VALUES ('delta_link', 'old-link');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := old.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	s, err := Open(ctx, path)
+	if err != nil {
+		t.Fatalf("Open() error = %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	if id, err := s.RootID(ctx); err != nil || id != "root" {
+		t.Errorf("existing row lost in migration: RootID() = %q, %v", id, err)
+	}
+	if link, _ := s.DeltaLink(ctx); link != "old-link" {
+		t.Errorf("existing delta link lost in migration: %q", link)
+	}
+	if err := s.PutItem(ctx, Item{ID: "a", ParentID: "root", Name: "a", Size: 5}); err != nil {
+		t.Errorf("PutItem() with new columns after migration: %v", err)
+	}
+	var version int
+	if err := s.db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != len(migrations) {
+		t.Errorf("user_version = %d, %v; want %d", version, err, len(migrations))
 	}
 }

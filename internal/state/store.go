@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	_ "modernc.org/sqlite" // registers the "sqlite" database/sql driver
 )
@@ -24,7 +25,9 @@ type Item struct {
 	ParentID string // empty for the drive's root
 	Name     string // empty for the drive's root
 	IsFolder bool
-	CTag     string // content tag of the version on disk
+	Size     int64     // bytes
+	ModTime  time.Time // last modified on OneDrive; zero if unknown
+	CTag     string    // content tag: changes whenever the content changes
 }
 
 // querier is what both *sql.DB and *sql.Tx can do, so the same methods work
@@ -42,20 +45,31 @@ type Store struct {
 	q  querier // db, or the transaction inside InTx
 }
 
-const schema = `
-CREATE TABLE IF NOT EXISTS meta (
-	key   TEXT PRIMARY KEY,
-	value TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS items (
-	id        TEXT PRIMARY KEY,
-	parent_id TEXT,                -- NULL for the root
-	name      TEXT NOT NULL,
-	is_folder INTEGER NOT NULL,
-	ctag      TEXT NOT NULL
-);
-CREATE INDEX IF NOT EXISTS items_parent ON items(parent_id);
-`
+// migrations bring the schema from one version to the next. The database's
+// user_version records how many have been applied. Never edit a migration
+// that has shipped; append a new one instead.
+var migrations = []string{
+	// 1: initial schema.
+	`CREATE TABLE IF NOT EXISTS meta (
+		key   TEXT PRIMARY KEY,
+		value TEXT NOT NULL
+	);
+	CREATE TABLE IF NOT EXISTS items (
+		id        TEXT PRIMARY KEY,
+		parent_id TEXT,                -- NULL for the root
+		name      TEXT NOT NULL,
+		is_folder INTEGER NOT NULL,
+		ctag      TEXT NOT NULL
+	);
+	CREATE INDEX IF NOT EXISTS items_parent ON items(parent_id);`,
+
+	// 2: size and modification time, needed to show files in a filesystem;
+	// a unique (parent, name) index for looking up a folder's entries.
+	`ALTER TABLE items ADD COLUMN size INTEGER NOT NULL DEFAULT 0;
+	ALTER TABLE items ADD COLUMN mtime_ns INTEGER NOT NULL DEFAULT 0;
+	DROP INDEX IF EXISTS items_parent;
+	CREATE INDEX items_parent_name ON items(parent_id, name);`,
+}
 
 // DefaultPath returns where Syncline keeps its state by default:
 // $XDG_STATE_HOME/syncline/state.db, usually ~/.local/state/syncline/state.db.
@@ -85,11 +99,40 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening state database: %w", err)
 	}
-	if _, err := db.ExecContext(ctx, schema); err != nil {
-		_ = db.Close() // already failing; report the schema error
-		return nil, fmt.Errorf("creating state schema: %w", err)
+	s := &Store{db: db, q: db}
+	if err := s.migrate(ctx); err != nil {
+		_ = db.Close() // already failing; report the migration error
+		return nil, err
 	}
-	return &Store{db: db, q: db}, nil
+	return s, nil
+}
+
+// migrate applies the migrations the database has not seen yet, each in its
+// own transaction together with the version bump.
+func (s *Store) migrate(ctx context.Context) error {
+	var version int
+	if err := s.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&version); err != nil {
+		return fmt.Errorf("reading schema version: %w", err)
+	}
+	if version > len(migrations) {
+		return fmt.Errorf("state database has schema version %d, newer than this program supports (%d)",
+			version, len(migrations))
+	}
+
+	for v := version; v < len(migrations); v++ {
+		err := s.InTx(ctx, func(tx *Store) error {
+			if _, err := tx.q.ExecContext(ctx, migrations[v]); err != nil {
+				return err
+			}
+			// PRAGMA does not accept bound parameters; v is our own integer.
+			_, err := tx.q.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, v+1))
+			return err
+		})
+		if err != nil {
+			return fmt.Errorf("migrating state to version %d: %w", v+1, err)
+		}
+	}
+	return nil
 }
 
 // Close closes the database.
@@ -141,34 +184,103 @@ func (s *Store) SetDeltaLink(ctx context.Context, link string) error {
 // PutItem inserts it, or replaces the item with the same ID.
 func (s *Store) PutItem(ctx context.Context, it Item) error {
 	_, err := s.q.ExecContext(ctx,
-		`INSERT INTO items (id, parent_id, name, is_folder, ctag) VALUES (?, ?, ?, ?, ?)
+		`INSERT INTO items (id, parent_id, name, is_folder, size, mtime_ns, ctag)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (id) DO UPDATE SET
 		   parent_id = excluded.parent_id, name = excluded.name,
-		   is_folder = excluded.is_folder, ctag = excluded.ctag`,
-		it.ID, nullIfEmpty(it.ParentID), it.Name, it.IsFolder, it.CTag)
+		   is_folder = excluded.is_folder, size = excluded.size,
+		   mtime_ns = excluded.mtime_ns, ctag = excluded.ctag`,
+		it.ID, nullIfEmpty(it.ParentID), it.Name, it.IsFolder, it.Size, toNanos(it.ModTime), it.CTag)
 	if err != nil {
 		return fmt.Errorf("saving item %s: %w", it.ID, err)
 	}
 	return nil
 }
 
-// Item returns the item with the given ID, or ErrNotFound.
-func (s *Store) Item(ctx context.Context, id string) (Item, error) {
+// itemColumns lists the columns scanItem expects, in order.
+const itemColumns = `id, parent_id, name, is_folder, size, mtime_ns, ctag`
+
+// scanner is satisfied by both *sql.Row and *sql.Rows.
+type scanner interface {
+	Scan(dest ...any) error
+}
+
+func scanItem(sc scanner) (Item, error) {
 	var (
 		it       Item
 		parentID sql.NullString
+		mtimeNs  int64
 	)
-	err := s.q.QueryRowContext(ctx,
-		`SELECT id, parent_id, name, is_folder, ctag FROM items WHERE id = ?`, id).
-		Scan(&it.ID, &parentID, &it.Name, &it.IsFolder, &it.CTag)
+	if err := sc.Scan(&it.ID, &parentID, &it.Name, &it.IsFolder, &it.Size, &mtimeNs, &it.CTag); err != nil {
+		return Item{}, err
+	}
+	it.ParentID = parentID.String
+	it.ModTime = fromNanos(mtimeNs)
+	return it, nil
+}
+
+// Item returns the item with the given ID, or ErrNotFound.
+func (s *Store) Item(ctx context.Context, id string) (Item, error) {
+	it, err := scanItem(s.q.QueryRowContext(ctx,
+		`SELECT `+itemColumns+` FROM items WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return Item{}, ErrNotFound
 	}
 	if err != nil {
 		return Item{}, fmt.Errorf("reading item %s: %w", id, err)
 	}
-	it.ParentID = parentID.String
 	return it, nil
+}
+
+// RootID returns the ID of the drive's root folder, or ErrNotFound if the
+// drive has not been read yet.
+func (s *Store) RootID(ctx context.Context) (string, error) {
+	var id string
+	err := s.q.QueryRowContext(ctx, `SELECT id FROM items WHERE parent_id IS NULL LIMIT 1`).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading root: %w", err)
+	}
+	return id, nil
+}
+
+// Child returns the item called name inside the folder parentID, or
+// ErrNotFound.
+func (s *Store) Child(ctx context.Context, parentID, name string) (Item, error) {
+	it, err := scanItem(s.q.QueryRowContext(ctx,
+		`SELECT `+itemColumns+` FROM items WHERE parent_id = ? AND name = ? LIMIT 1`, parentID, name))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Item{}, ErrNotFound
+	}
+	if err != nil {
+		return Item{}, fmt.Errorf("looking up %q: %w", name, err)
+	}
+	return it, nil
+}
+
+// Children returns the items inside the folder parentID, sorted by name.
+func (s *Store) Children(ctx context.Context, parentID string) ([]Item, error) {
+	rows, err := s.q.QueryContext(ctx,
+		`SELECT `+itemColumns+` FROM items WHERE parent_id = ? ORDER BY name`, parentID)
+	if err != nil {
+		return nil, fmt.Errorf("listing %s: %w", parentID, err)
+	}
+	defer rows.Close()
+
+	var items []Item
+	for rows.Next() {
+		it, err := scanItem(rows)
+		if err != nil {
+			return nil, fmt.Errorf("listing %s: %w", parentID, err)
+		}
+		items = append(items, it)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("listing %s: %w", parentID, err)
+	}
+	return items, nil
 }
 
 // DeleteItem removes the item and, if it is a folder, everything inside it.
@@ -239,4 +351,20 @@ func (s *Store) Path(ctx context.Context, id string) (string, error) {
 
 func nullIfEmpty(s string) sql.NullString {
 	return sql.NullString{String: s, Valid: s != ""}
+}
+
+// toNanos stores a time as Unix nanoseconds; the zero time is stored as 0.
+func toNanos(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.UnixNano()
+}
+
+// fromNanos is the inverse of toNanos. Times come back in UTC.
+func fromNanos(ns int64) time.Time {
+	if ns == 0 {
+		return time.Time{}
+	}
+	return time.Unix(0, ns).UTC()
 }
