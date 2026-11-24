@@ -58,7 +58,7 @@ Details worth noticing:
 
 ## Many callers at once
 
-The sync engine will make many Graph requests in parallel, from several
+Syncline makes many Graph requests in parallel, from several
 goroutines. Without coordination, an expired token would trigger one refresh
 per goroutine. The mutex (`sync.Mutex`) lets only one goroutine in at a time:
 

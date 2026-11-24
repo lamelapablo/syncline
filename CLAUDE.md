@@ -91,10 +91,10 @@ internal/cli/        command parsing and terminal output (CLI frontend)
 internal/auth/       OAuth 2.0 device code flow, token storage and refresh
 internal/graph/      Microsoft Graph API client
 internal/state/      SQLite store of the drive's metadata
-internal/fusefs/     (planned) the FUSE filesystem mounted on ~/OneDrive
-internal/cache/      (planned) downloaded file contents
-internal/engine/     superseded full-download engine, to be removed
-internal/trash/      freedesktop.org trash, used only by engine
+internal/meta/       keeps the state's metadata current with /delta
+internal/cache/      downloaded file contents (singleflight per version)
+internal/fusefs/     the FUSE filesystem mounted on ~/OneDrive
+internal/mount/      the files-on-demand service: refresh, mount, unmount
 ```
 
 Planned long-term shape:
@@ -145,9 +145,8 @@ a **FUSE filesystem** mounted on `~/OneDrive`.
 - **Trade-offs accepted:** when Syncline is not running, `~/OneDrive` is an
   empty folder; without internet, only cached files can be opened.
 
-The earlier full-download design (`syncline pull`, `internal/engine`,
-`internal/trash`) is superseded. Its `graph`, `state` and download pieces are
-reused; the rest is removed once the mount replaces it.
+An earlier full-download design (`syncline pull`) was replaced by this one
+and removed; it remains in the git history.
 
 ## Security
 
@@ -161,9 +160,10 @@ reused; the rest is removed once the mount replaces it.
 1. ~~Auth and listing: `login`, `whoami`, `ls [path]`, automatic token refresh.~~ Done.
 2. ~~Full one-way download (`pull`).~~ Superseded by files on demand; its
    delta, state and download code is reused.
-3. Read-only mount: `syncline mount` lists the drive from the state and
+3. ~~Read-only mount: `syncline mount` lists the drive from the state and
    downloads files into the cache when they are opened. Metadata refreshes
-   from `/delta` in the background.
+   from `/delta` in the background.~~ Done. Known gap: shared-folder
+   shortcuts (`remoteItem`) are not shown.
 4. Writes: create, edit, rename and delete through the mount, uploaded to
    OneDrive (upload sessions for files over 4 MB), with conflict handling.
 5. Offline and cache control: "always keep on this device", "free up space",

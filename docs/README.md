@@ -11,17 +11,14 @@ order:
    protected, and why they are written atomically.
 4. [Token refresh](token-refresh.md): how expired access tokens are renewed
    without signing in again.
-5. [Microsoft Graph client](graph-client.md): how `whoami` and `ls` call
-   Microsoft Graph, paging, path escaping, and how errors reach the user.
-6. [Files on demand](files-on-demand.md): **the next design**, a FUSE
-   filesystem that downloads files only when they are opened.
-7. [Pull](pull.md): the superseded full-download design. Still worth reading for the
-   worker pool and the replay-safe use of the delta link.
-8. [Sync state](state.md): the SQLite database that remembers the drive
-   between syncs, and how paths are rebuilt from parent IDs.
-9. [Trash](trash.md): how deleted items are moved to the desktop trash
-   instead of being deleted.
-10. [Testing](testing.md): how the code is tested without a network, a real
+5. [Microsoft Graph client](graph-client.md): how Syncline calls Microsoft
+   Graph: listing, paging, path escaping, delta, downloads, and errors.
+6. [Files on demand](files-on-demand.md): `syncline mount`, the FUSE
+   filesystem that shows the whole drive and downloads files only when they
+   are opened.
+7. [Sync state](state.md): the SQLite database that holds the drive's
+   metadata, and how paths are rebuilt from parent IDs.
+8. [Testing](testing.md): how the code is tested without a network, a real
    clock or a real terminal.
 
 ## Viewing the diagrams

@@ -29,8 +29,10 @@ flowchart TD
 | `internal/cli` | Turns command-line arguments into actions and results into text. | Yes, it is the only one |
 | `internal/auth` | Device code flow, token persistence and refresh (`TokenSource`). | Never |
 | `internal/graph` | Authenticated requests to Microsoft Graph (`Me`, `ListChildren`, `Delta`). | Never |
-| `internal/engine` | The sync engine: `Pull` applies OneDrive's changes to the local folder. | Never |
-| `internal/trash` | Moves items to the freedesktop trash. | Never |
+| `internal/meta` | Keeps the metadata in the state current with `/delta`. | Never |
+| `internal/cache` | Downloaded file contents, fetched once per version. | Never |
+| `internal/fusefs` | The FUSE filesystem: answers the kernel's requests. | Never |
+| `internal/mount` | Runs it all: refresh, mount, background refresh, unmount. | Never |
 | `internal/state` | SQLite record of the drive after the last sync: items and the delta link. | Never |
 
 Code under `internal/` can only be imported from inside this module. That is
@@ -40,7 +42,7 @@ enforced by the Go compiler.
 
 Dependencies point **inwards**: the CLI knows about `auth` and `graph`, but
 neither of them knows about the CLI. That is what will let a GUI reuse them
-(and later the sync engine) without changes.
+(and the files-on-demand packages) without changes.
 
 `graph` does not import `auth` at all. It only needs "something that gives me
 an access token", so it declares a one-method `TokenSource` interface, and

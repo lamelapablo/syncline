@@ -2,11 +2,10 @@
 
 A two-way OneDrive sync client for Linux, written in Go.
 
-> **Status:** early development. Sign-in, `whoami` and `ls` work. Next:
-> mounting OneDrive on `~/OneDrive` with files downloaded on demand, like
-> OneDrive's Files On-Demand on Windows (see
-> [docs/files-on-demand.md](docs/files-on-demand.md)). The `pull` command
-> (full download) still exists but is being replaced.
+> **Status:** early development. `syncline mount` shows your whole OneDrive
+> in `~/OneDrive` and downloads a file only when you open it, like OneDrive's
+> Files On-Demand on Windows. It is read-only for now: changes cannot be
+> saved back yet.
 
 ## Goals
 
@@ -24,7 +23,7 @@ A two-way OneDrive sync client for Linux, written in Go.
 syncline login        # sign in to your Microsoft account
 syncline whoami       # show the signed-in account
 syncline ls [path]    # list files in a OneDrive folder (default: /)
-syncline pull         # download OneDrive's changes into ~/OneDrive
+syncline mount        # show OneDrive in ~/OneDrive until Ctrl+C
 syncline help         # show help
 ```
 
@@ -34,10 +33,19 @@ Exit codes: `0` success, `1` the command failed, `2` invalid usage.
 the code and sign in. The token is saved to `~/.config/syncline/token.json`
 (readable only by you); delete that file to sign out.
 
-`syncline pull` keeps its record of what was synced in
-`~/.local/state/syncline/state.db`. Files deleted on OneDrive are moved to
-the desktop trash, never deleted outright. Local edits are not detected yet,
-so treat `~/OneDrive` as read-only for now.
+`syncline mount` keeps the drive's metadata (names, sizes, dates) in
+`~/.local/state/syncline/state.db` and downloaded contents in
+`~/.cache/syncline/`. Browsing never waits for the network; opening a file
+that is not cached yet downloads it first. `~/OneDrive` must be empty before
+mounting, and is empty again after you press Ctrl+C.
+
+Requires FUSE 3 (`fusermount3`, from the `fuse3` package). If KDE's file
+indexer (Baloo) is enabled, exclude `~/OneDrive` from it, or it will open,
+and therefore download, every file.
+
+If Syncline is killed without unmounting, the folder stays "mounted" with
+nothing behind it ("Transport endpoint is not connected"). Fix it with
+`fusermount3 -u ~/OneDrive`.
 
 ## Development
 
@@ -95,9 +103,11 @@ cmd/syncline/    program entry point (thin main)
 internal/cli/    command-line frontend
 internal/auth/   sign-in (device code flow) and token storage
 internal/graph/  Microsoft Graph API client
-internal/engine/ sync engine (pull)
 internal/state/  SQLite sync state
-internal/trash/  freedesktop.org trash
+internal/meta/   keeps metadata current with /delta
+internal/cache/  downloaded file contents
+internal/fusefs/ the FUSE filesystem
+internal/mount/  the files-on-demand service
 ```
 
 Code under `internal/` cannot be imported by other modules.

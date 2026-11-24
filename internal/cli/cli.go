@@ -27,7 +27,6 @@ Commands:
   whoami       show the signed-in account
   ls [path]    list files in a OneDrive folder (default: /)
   mount        show OneDrive in ~/OneDrive, downloading files when opened
-  pull         download the whole drive into ~/OneDrive (being replaced by mount)
   help         show this help
 `
 
@@ -47,7 +46,6 @@ type App struct {
 	Auth   Authenticator // used by login
 	Tokens TokenSaver    // used by login
 	Graph  GraphAPI      // used by whoami and ls
-	Pull   PullFunc      // used by pull
 	Mount  MountFunc     // used by mount
 
 	SyncRoot string // local sync folder, shown in messages
@@ -74,8 +72,6 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return a.runWhoami(ctx, rest)
 	case "mount":
 		return a.runMount(ctx, rest)
-	case "pull":
-		return a.runPull(ctx, rest)
 	case "ls":
 		return a.runLs(ctx, rest)
 	default:
