@@ -60,6 +60,20 @@ On Arch-based distributions (such as CachyOS):
 sudo pacman -S go golangci-lint
 ```
 
+### Editor
+
+The repository recommends VS Code extensions in `.vscode/extensions.json`;
+VS Code offers to install them when you open the folder:
+
+- **Go** (`golang.go`): language support, tests and debugging.
+- **Markdown Preview Mermaid Support** (`bierner.markdown-mermaid`): renders
+  the diagrams in `docs/`.
+- **SQLite Viewer** (`qwtel.sqlite-viewer`): browse the state database
+  (`~/.local/state/syncline/state.db`).
+
+Other files under `.vscode/` stay out of git, so personal settings are not
+shared.
+
 ### Everyday commands
 
 Run all of these from the repository root.
