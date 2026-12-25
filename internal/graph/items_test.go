@@ -86,3 +86,44 @@ func TestMove(t *testing.T) {
 		t.Errorf("Move() = %+v, want the item under its new name and parent", got)
 	}
 }
+
+func TestDelete(t *testing.T) {
+	tests := []struct {
+		name string
+		cTag string // also the If-Match header we expect
+	}{
+		{"any version", ""},
+		{"only the known version", `"c:{ABC},3"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodDelete || r.URL.EscapedPath() != "/me/drive/items/ABC%21123" {
+					t.Errorf("request = %s %s, want DELETE of the item", r.Method, r.URL.EscapedPath())
+				}
+				if got := r.Header.Get("If-Match"); got != tt.cTag {
+					t.Errorf("If-Match = %q, want %q", got, tt.cTag)
+				}
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			if err := c.Delete(context.Background(), "ABC!123", tt.cTag); err != nil {
+				t.Errorf("Delete() error = %v", err)
+			}
+		})
+	}
+}
+
+func TestDeleteChangedItem(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusPreconditionFailed)
+	})
+
+	err := c.Delete(context.Background(), "id", "old-tag")
+
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) || apiErr.StatusCode != http.StatusPreconditionFailed {
+		t.Errorf("Delete() error = %v, want *APIError with status 412", err)
+	}
+}

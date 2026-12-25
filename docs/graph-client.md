@@ -295,3 +295,4 @@ without sending file contents. Like the uploads, nothing calls them yet.
 | --- | --- | --- |
 | `CreateFolder` | `POST /items/{parent}/children` | Fails with 409 if the name is taken. |
 | `Move` | `PATCH /items/{id}` | Renames and moves in one request. Microsoft does not document what happens if the name is taken. |
+| `Delete` | `DELETE /items/{id}` | Goes to the recycle bin. With a cTag, sends `If-Match`, so a file that changed on OneDrive is kept (412). |

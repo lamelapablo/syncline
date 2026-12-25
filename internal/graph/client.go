@@ -81,8 +81,8 @@ func (c *Client) getURL(ctx context.Context, rawURL string, out any) error {
 }
 
 // do authenticates and sends req, whose URL must be under BaseURL, and
-// decodes the JSON response into out. Any status other than 2xx is returned
-// as an *APIError.
+// decodes the JSON response into out, or ignores it if out is nil. Any status
+// other than 2xx is returned as an *APIError.
 func (c *Client) do(req *http.Request, out any) error {
 	token, err := c.Tokens.AccessToken(req.Context())
 	if err != nil {
@@ -99,6 +99,9 @@ func (c *Client) do(req *http.Request, out any) error {
 
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return readAPIError(resp)
+	}
+	if out == nil {
+		return nil // nothing to decode, such as 204 No Content
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		return fmt.Errorf("decoding response: %w", err)

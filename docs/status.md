@@ -90,9 +90,10 @@ Decisions to take before writing code:
 
 Suggested order, each with TDD and its own commit:
 
-1. `graph`: ~~simple upload, create folder, rename/move~~ done (`CreateFile`,
-   `ReplaceFile`, `CreateFolder`, `Move`), tested only against a fake server;
-   next, `DELETE`.
+1. ~~`graph`: simple upload, create folder, rename/move, delete.~~ Done
+   (`CreateFile`, `ReplaceFile`, `CreateFolder`, `Move`, `Delete`), but tested
+   only against a fake server and not used by the mount yet. To check on the
+   real service: what `Move` does when the name is taken.
 2. `graph`: upload sessions for files over 250 MB.
 3. `state`: a "dirty" flag (migration 3) and queries for pending uploads.
 4. `fusefs`: `Create`, `Write`, `Flush`, `Setattr` (truncate), `Rename`,

@@ -42,6 +42,26 @@ func (c *Client) Move(ctx context.Context, id, parentID, name string) (DriveItem
 	return item, nil
 }
 
+// Delete moves the item with the given ID, and everything inside it if it is
+// a folder, to OneDrive's recycle bin.
+//
+// If cTag is not empty, the item is deleted only if that is still its current
+// version; otherwise the error wraps an *APIError with status 412. Pass ""
+// for folders: Graph does not always return a cTag for them.
+func (c *Client) Delete(ctx context.Context, id, cTag string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.BaseURL+itemPath(id), nil)
+	if err != nil {
+		return fmt.Errorf("deleting %s: %w", id, err)
+	}
+	if cTag != "" {
+		req.Header.Set("If-Match", cTag)
+	}
+	if err := c.do(req, nil); err != nil {
+		return fmt.Errorf("deleting %s: %w", id, err)
+	}
+	return nil
+}
+
 // itemPath returns the Graph API path of the item with the given ID.
 func itemPath(id string) string {
 	return "/me/drive/items/" + url.PathEscape(id)
