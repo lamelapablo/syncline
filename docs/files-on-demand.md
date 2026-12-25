@@ -205,7 +205,10 @@ would stay visible forever.
   rather than hiding your files under the mount.
 - If Syncline is killed without unmounting, the folder stays mounted with
   nothing behind it ("Transport endpoint is not connected"). Syncline detects
-  this and tells you to run `fusermount3 -u ~/OneDrive`.
+  this and tells you to run `fusermount3 -uz ~/OneDrive`.
+- If a terminal or program is still inside `~/OneDrive` on Ctrl+C, the folder is
+  *detached* (`fusermount3 -uz`): it is free to mount again at once, and that
+  terminal has to leave the folder and enter it again.
 - KDE's file indexer (Baloo) would open, and so download, every file. It is
   disabled by default on many systems; if it is on, exclude `~/OneDrive`.
 - Shared-folder shortcuts (folders someone shared with you and you added to

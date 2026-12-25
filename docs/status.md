@@ -61,12 +61,14 @@ files, 838 folders), not only in unit tests:
 - **Shared-folder shortcuts** (`remoteItem`, folders shared with you and
   added to your OneDrive) are not shown: they are not part of the drive's
   delta.
+- **Changes made on OneDrive do not refresh an open Dolphin window**; press F5.
+  The kernel only announces changes made by local programs.
 - **No progress output** while a large file downloads on first open; the
   program that opened it simply waits.
 - **No cache size limit:** opened files stay in `~/.cache/syncline` until
   their content changes on OneDrive or they are deleted there.
 - **Foreground only:** `syncline mount` must stay running in a terminal.
-  If it is killed, run `fusermount3 -u ~/OneDrive`.
+  If it is killed, run `fusermount3 -uz ~/OneDrive`.
 - **KDE Baloo** would download every file if it indexed `~/OneDrive`. It is
   disabled on the development machine; exclude the folder if it is enabled.
 - The state database has no foreign key for `parent_id`, so schema

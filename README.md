@@ -45,7 +45,7 @@ and therefore download, every file.
 
 If Syncline is killed without unmounting, the folder stays "mounted" with
 nothing behind it ("Transport endpoint is not connected"). Fix it with
-`fusermount3 -u ~/OneDrive`.
+`fusermount3 -uz ~/OneDrive`.
 
 Changes to existing files (up to 250 MB) are uploaded about two seconds after
 you save. Until then they are kept in `~/.local/state/syncline/edits/`: do not

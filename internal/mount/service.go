@@ -10,6 +10,8 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
+	"strings"
 	"syscall"
 	"time"
 
@@ -102,9 +104,15 @@ func (s *Service) Run(ctx context.Context) error {
 		select {
 		case <-ctx.Done():
 			if err := server.Unmount(); err != nil {
-				return fmt.Errorf("unmounting %s: %w", s.Dir, err)
+				// Usually a terminal or program is still in the folder.
+				s.logger().Warn("the folder is in use; detaching it anyway", "err", err)
+				if err := detach(s.Dir); err != nil {
+					return fmt.Errorf("unmounting %s: %w", s.Dir, err)
+				}
+				// Do not wait: it is not over until that program leaves.
+			} else {
+				<-unmounted
 			}
-			<-unmounted
 			s.lastPush(ctx)
 			return nil
 		case <-unmounted:
@@ -124,6 +132,16 @@ func (s *Service) Run(ctx context.Context) error {
 	}
 }
 
+// detach removes the mount from dir at once, even if programs are using it.
+// They keep what they have open until this process ends. ("Lazy unmount".)
+func detach(dir string) error {
+	out, err := exec.Command("fusermount3", "-uz", dir).CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
 // push uploads the local changes that are due.
 func (s *Service) push(ctx context.Context) error {
 	if s.Uploader == nil {
@@ -133,7 +151,7 @@ func (s *Service) push(ctx context.Context) error {
 }
 
 // lastPush uploads what is left after unmounting, without waiting for the
-// usual delay: nothing can change any more. What fails is kept and uploaded
+// usual delay: we are stopping. What fails is kept and uploaded
 // the next time.
 func (s *Service) lastPush(ctx context.Context) {
 	if s.Uploader == nil {
@@ -177,10 +195,11 @@ func (s *Service) refresh(ctx context.Context) error {
 
 // prepareDir creates the mount point if needed and checks it is empty.
 func prepareDir(dir string) error {
+	// Checked first because MkdirAll hides it behind "file exists".
+	if _, err := os.Stat(dir); errors.Is(err, syscall.ENOTCONN) {
+		return staleMount(dir)
+	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
-		if errors.Is(err, syscall.ENOTCONN) {
-			return staleMount(dir)
-		}
 		return fmt.Errorf("creating %s: %w", dir, err)
 	}
 	f, err := os.Open(dir)
@@ -208,7 +227,7 @@ func prepareDir(dir string) error {
 // staleMount explains a mount left behind by a Syncline that did not exit
 // cleanly ("transport endpoint is not connected").
 func staleMount(dir string) error {
-	return fmt.Errorf("%s is still mounted from an earlier run; unmount it with: fusermount3 -u %s", dir, dir)
+	return fmt.Errorf("%s is still mounted from an earlier run; unmount it with: fusermount3 -uz %s", dir, dir)
 }
 
 func (s *Service) logger() *slog.Logger {
