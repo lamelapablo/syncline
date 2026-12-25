@@ -230,3 +230,50 @@ func TestRefreshErrorChangesNothing(t *testing.T) {
 		t.Errorf("DeltaLink = %q after a failed refresh, want link-1 kept", link)
 	}
 }
+
+func TestRefreshKeepsItemsWithLocalChanges(t *testing.T) {
+	tests := []struct {
+		name   string
+		second graph.DeltaResult
+		errs   []error
+	}{
+		{
+			name:   "file deleted",
+			second: graph.DeltaResult{Items: []graph.DriveItem{deleted("report")}, DeltaLink: "link-2"},
+		},
+		{
+			name:   "its folder deleted",
+			second: graph.DeltaResult{Items: []graph.DriveItem{deleted("docs")}, DeltaLink: "link-2"},
+		},
+		{
+			name:   "missing from a full listing",
+			second: graph.DeltaResult{Items: []graph.DriveItem{root()}, DeltaLink: "link-2"},
+			errs:   []error{nil, graph.ErrResyncRequired},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			results := []graph.DeltaResult{initial()}
+			if tt.errs != nil {
+				results = append(results, graph.DeltaResult{}) // the failed call
+			}
+			r, st := newTestRefresher(t, &fakeRemote{results: append(results, tt.second), errs: tt.errs})
+			refresh(t, r)
+			if err := st.MarkPending(ctx, "report", "r1", mtime); err != nil {
+				t.Fatal(err)
+			}
+
+			res := refresh(t, r)
+
+			// The upload still needs its name and folder.
+			it, err := st.Item(ctx, "report")
+			if err != nil || it.Name != "report.pdf" || it.ParentID != "docs" {
+				t.Errorf("Item(report) = %+v, %v; want it kept", it, err)
+			}
+			if slices.Contains(res.Removed, "report") {
+				t.Errorf("Removed = %v, want it without report", res.Removed)
+			}
+		})
+	}
+}

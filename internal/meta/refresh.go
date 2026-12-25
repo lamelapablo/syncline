@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/lamelapablo/syncline/internal/graph"
@@ -55,6 +56,10 @@ func (r *Refresher) Refresh(ctx context.Context) (Result, error) {
 	var res Result
 	err = r.State.InTx(ctx, func(tx *state.Store) error {
 		res = Result{}
+		local, err := pendingItems(ctx, tx)
+		if err != nil {
+			return err
+		}
 		seen := make(map[string]bool, len(changes.Items))
 		for _, item := range changes.Items {
 			seen[item.ID] = true
@@ -66,6 +71,9 @@ func (r *Refresher) Refresh(ctx context.Context) (Result, error) {
 			if err := sweep(ctx, tx, seen, &res); err != nil {
 				return err
 			}
+		}
+		if err := restore(ctx, tx, local, &res); err != nil {
+			return err
 		}
 		return tx.SetDeltaLink(ctx, changes.DeltaLink)
 	})
@@ -105,6 +113,45 @@ func apply(ctx context.Context, tx *state.Store, item graph.DriveItem, res *Resu
 		ModTime:  item.LastModified,
 		CTag:     item.CTag,
 	})
+}
+
+// pendingItems returns the items with local changes not uploaded yet.
+func pendingItems(ctx context.Context, tx *state.Store) ([]state.Item, error) {
+	pending, err := tx.AllPending(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var items []state.Item
+	for _, p := range pending {
+		it, err := tx.Item(ctx, p.ItemID)
+		if errors.Is(err, state.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, it)
+	}
+	return items, nil
+}
+
+// restore puts back the items that were removed although they have local
+// changes: the upload needs their name and folder to save those changes.
+func restore(ctx context.Context, tx *state.Store, items []state.Item, res *Result) error {
+	for _, it := range items {
+		_, err := tx.Item(ctx, it.ID)
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, state.ErrNotFound) {
+			return err
+		}
+		if err := tx.PutItem(ctx, it); err != nil {
+			return err
+		}
+		res.Removed = slices.DeleteFunc(res.Removed, func(id string) bool { return id == it.ID })
+	}
+	return nil
 }
 
 // remove deletes an item and everything inside it, recording every ID.
