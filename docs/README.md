@@ -3,6 +3,9 @@
 These documents explain how the code works, with diagrams. Read them in this
 order:
 
+Start with **[Status](status.md)**: where the project stands, what was
+verified, known limitations and the next steps.
+
 1. [Architecture](architecture.md): the packages, what each one does, and how
    they depend on each other.
 2. [Sign-in flow](login-flow.md): what happens, step by step, when you run

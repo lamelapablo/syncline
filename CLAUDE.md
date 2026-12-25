@@ -48,6 +48,10 @@ Testing conventions:
 - No `Co-Authored-By` or other AI attribution trailers in commit messages.
 - Default branch is `main`.
 - Keep `README.md` up to date when commands, setup steps or tooling change.
+- Keep `docs/status.md` up to date: at the end of every task that changes what
+  works, what was verified, known limitations or the next steps, update it
+  (and its "Last updated" date) in the same commit. It is how work resumes
+  on another machine or in a new session.
 - Keep `docs/` up to date: it explains the code with Mermaid diagrams for the
   developer. When a change alters a flow, package or type shown there, update
   the matching document in the same commit; add a new document for each new

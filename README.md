@@ -53,12 +53,42 @@ nothing behind it ("Transport endpoint is not connected"). Fix it with
 
 - Go (see the version in `go.mod`)
 - [golangci-lint](https://golangci-lint.run/) v2
+- FUSE 3 (`fusermount3`), for `syncline mount`
 
 On Arch-based distributions (such as CachyOS):
 
 ```sh
-sudo pacman -S go golangci-lint
+sudo pacman -S go golangci-lint fuse3
 ```
+
+### Setting up a new machine
+
+1. Install the requirements above, plus `git` and the GitHub CLI
+   (`sudo pacman -S git github-cli`).
+2. Sign in to GitHub and clone:
+
+   ```sh
+   gh auth login
+   gh repo clone lamelapablo/syncline ~/Projects/syncline
+   ```
+
+3. Set your git identity if this machine has none (`git config --global
+   user.name` / `user.email`).
+4. Open the folder in VS Code and install the recommended extensions.
+5. Check that everything builds and passes:
+
+   ```sh
+   gofmt -l . && go vet ./... && golangci-lint run && go test -race ./...
+   ```
+
+6. Sign in to Microsoft: `go run ./cmd/syncline login`. Tokens are per
+   machine (`~/.config/syncline/token.json`) and are never copied or
+   committed.
+7. Mount: `go run ./cmd/syncline mount`. The state database and the content
+   cache are rebuilt on the first mount; there is nothing to copy from the
+   other machine.
+
+Then read [`docs/status.md`](docs/status.md) to see where the work stands.
 
 ### Editor
 
