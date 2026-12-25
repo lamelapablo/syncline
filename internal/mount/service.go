@@ -178,7 +178,17 @@ func orDefault(d, def time.Duration) time.Duration {
 // refresh applies OneDrive's changes to the metadata and drops cached
 // contents that are no longer current.
 func (s *Service) refresh(ctx context.Context) error {
-	res, err := s.Refresher.Refresh(ctx)
+	var res meta.Result
+	update := func() (err error) {
+		res, err = s.Refresher.Refresh(ctx)
+		return err
+	}
+	var err error
+	if s.Uploader != nil {
+		err = s.Uploader.Edits.Exclusive(update)
+	} else {
+		err = update()
+	}
 	if err != nil {
 		return err
 	}

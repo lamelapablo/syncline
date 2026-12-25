@@ -38,6 +38,7 @@ type Config struct {
 	Dir    string // where working copies live
 	State  *state.Store
 	Cache  Cache
+	Remote Drive
 	Now    func() time.Time // time.Now if nil
 	Logger *slog.Logger     // nil discards log messages
 }
@@ -59,16 +60,24 @@ type Edits struct {
 	cfg  Config
 	lock *os.File
 
-	mu     sync.Mutex // guards copies, and changes to files in cfg.Dir
-	copies map[string]*workingCopy
+	// structure serializes what changes names and folders on OneDrive. It is
+	// held during requests, so it is separate from mu and taken before it.
+	structure sync.Mutex
+
+	mu       sync.Mutex // guards what follows, and changes to files in cfg.Dir
+	copies   map[string]*workingCopy
+	renamed  map[string]string // old ID → newer ID; see Resolve
+	original map[string]string // current ID → first ID; see OriginalID
 }
 
 // workingCopy is the local version of one file.
 type workingCopy struct {
+	id      string     // current ID of the file; changes when OneDrive gives it one
 	item    state.Item // as it was when the copy was made
 	base    string     // cTag of the version the content builds on
 	writers int        // handles open for writing
 	pending bool       // has changes OneDrive does not have
+	dropped bool       // the file was deleted; only open handles use it
 }
 
 // DefaultDir returns the folder for working copies next to the state database
@@ -88,7 +97,12 @@ func Open(ctx context.Context, cfg Config) (_ *Edits, err error) {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
-	e := &Edits{cfg: cfg, copies: make(map[string]*workingCopy)}
+	e := &Edits{
+		cfg:      cfg,
+		copies:   make(map[string]*workingCopy),
+		renamed:  make(map[string]string),
+		original: make(map[string]string),
+	}
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return nil, fmt.Errorf("creating edits directory: %w", err)
 	}
@@ -120,7 +134,7 @@ func Open(ctx context.Context, cfg Config) (_ *Edits, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("resuming the upload of %s: %w", p.ItemID, err)
 		}
-		e.copies[p.ItemID] = &workingCopy{item: item, base: p.BaseCTag, pending: true}
+		e.copies[p.ItemID] = &workingCopy{id: p.ItemID, item: item, base: p.BaseCTag, pending: true}
 		keep[filepath.Base(e.path(p.ItemID))] = true
 	}
 	if err := e.cleanUp(keep); err != nil {
@@ -128,6 +142,9 @@ func Open(ctx context.Context, cfg Config) (_ *Edits, err error) {
 	}
 	return e, nil
 }
+
+// Dir returns the folder that holds the working copies.
+func (e *Edits) Dir() string { return e.cfg.Dir }
 
 // Close lets other processes use the folder. Working copies stay on disk.
 func (e *Edits) Close() error {
@@ -185,6 +202,7 @@ func (e *Edits) cleanUp(keep map[string]bool) error {
 func (e *Edits) Stat(id string) (os.FileInfo, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	id = e.resolve(id)
 	if e.copies[id] == nil {
 		return nil, false
 	}
@@ -197,6 +215,7 @@ func (e *Edits) Stat(id string) (os.FileInfo, bool) {
 func (e *Edits) OpenRead(id string) (*os.File, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	id = e.resolve(id)
 	if e.copies[id] == nil {
 		return nil, nil
 	}
@@ -208,19 +227,41 @@ func (e *Edits) OpenRead(id string) (*os.File, error) {
 func (e *Edits) SetModTime(id string, t time.Time) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	id = e.resolve(id)
 	if e.copies[id] == nil {
 		return nil
 	}
 	return os.Chtimes(e.path(id), t, t)
 }
 
+// maxOpenAttempts limits how often opening a file starts over because its
+// version changed meanwhile.
+const maxOpenAttempts = 10
+
+// errVersionChanged means the file got a new version while it was being
+// opened.
+var errVersionChanged = errors.New("the file changed while it was being opened")
+
 // OpenWrite opens the item's working copy for reading and writing, making it
 // from the cached content if there is none. The caller must close the handle.
-func (e *Edits) OpenWrite(ctx context.Context, id string) (*Handle, error) {
-	if h, err := e.openExisting(id); h != nil || err != nil {
-		return h, err
+func (e *Edits) OpenWrite(ctx context.Context, id string) (h *Handle, err error) {
+	for range maxOpenAttempts {
+		if h, err := e.openExisting(id); h != nil || err != nil {
+			return h, err
+		}
+		h, err = e.openFromCache(ctx, e.Resolve(id))
+		// An upload or a refresh that ends right now replaces the cached
+		// version we were about to copy. The next attempt sees the new one.
+		if !errors.Is(err, errVersionChanged) && !errors.Is(err, fs.ErrNotExist) {
+			return h, err
+		}
 	}
+	return nil, err
+}
 
+// openFromCache makes a working copy from the item's cached content and opens
+// it.
+func (e *Edits) openFromCache(ctx context.Context, id string) (*Handle, error) {
 	item, err := e.cfg.State.Item(ctx, id)
 	if err != nil {
 		return nil, err
@@ -240,20 +281,27 @@ func (e *Edits) OpenWrite(ctx context.Context, id string) (*Handle, error) {
 	defer func() { _ = os.Remove(tmp) }() // already renamed if it was used
 
 	e.mu.Lock()
+	defer e.mu.Unlock()
 	if e.copies[id] == nil { // else another program got here first: use its copy
-		if err := os.Rename(tmp, e.path(id)); err != nil {
-			e.mu.Unlock()
+		current, err := e.cfg.State.Item(ctx, id)
+		if err != nil {
 			return nil, err
 		}
-		e.copies[id] = &workingCopy{item: item, base: item.CTag}
+		if current.CTag != item.CTag {
+			return nil, errVersionChanged
+		}
+		if err := os.Rename(tmp, e.path(id)); err != nil {
+			return nil, err
+		}
+		e.copies[id] = &workingCopy{id: id, item: item, base: item.CTag}
 	}
-	defer e.mu.Unlock()
 	return e.openLocked(id)
 }
 
 func (e *Edits) openExisting(id string) (*Handle, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	id = e.resolve(id)
 	if e.copies[id] == nil {
 		return nil, nil
 	}
@@ -266,8 +314,9 @@ func (e *Edits) openLocked(id string) (*Handle, error) {
 	if err != nil {
 		return nil, err
 	}
-	e.copies[id].writers++
-	return &Handle{edits: e, id: id, file: f}, nil
+	wc := e.copies[id]
+	wc.writers++
+	return &Handle{edits: e, wc: wc, file: f}, nil
 }
 
 // copyToTemp copies src to a temporary file in the edits folder, dated
@@ -302,25 +351,27 @@ func (e *Edits) copyToTemp(src string, modTime time.Time) (_ string, err error) 
 	return out.Name(), nil
 }
 
-// markChanged records that the item's working copy has changes to upload.
-func (e *Edits) markChanged(id string) error {
+// markChanged records that the working copy has changes to upload.
+func (e *Edits) markChanged(wc *workingCopy) error {
 	// Not tied to the request that wrote: once the data is on disk, the
 	// record must be too, even if the program was stopped.
 	ctx := context.Background()
 
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	wc := e.copies[id]
+	if wc.dropped {
+		return nil
+	}
 	err := e.cfg.State.InTx(ctx, func(tx *state.Store) error {
 		// The item may have been deleted on OneDrive while the file was open.
-		if _, err := tx.Item(ctx, id); errors.Is(err, state.ErrNotFound) {
+		if _, err := tx.Item(ctx, wc.id); errors.Is(err, state.ErrNotFound) {
 			if err := tx.PutItem(ctx, wc.item); err != nil {
 				return err
 			}
 		} else if err != nil {
 			return err
 		}
-		return tx.MarkPending(ctx, id, wc.base, e.cfg.Now())
+		return tx.MarkPending(ctx, wc.id, wc.base, e.cfg.Now())
 	})
 	if err != nil {
 		return err
@@ -330,16 +381,15 @@ func (e *Edits) markChanged(id string) error {
 }
 
 // release drops one writer, and the working copy if nothing needs it.
-func (e *Edits) release(id string) error {
+func (e *Edits) release(wc *workingCopy) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	wc := e.copies[id]
 	wc.writers--
-	if wc.writers > 0 || wc.pending {
+	if wc.writers > 0 || wc.pending || wc.dropped {
 		return nil
 	}
-	delete(e.copies, id)
-	return os.Remove(e.path(id))
+	delete(e.copies, wc.id)
+	return os.Remove(e.path(wc.id))
 }
 
 // path returns where the item's working copy lives. Hashing the ID makes it a
@@ -354,7 +404,7 @@ func (e *Edits) path(id string) string {
 type Handle struct {
 	file  *os.File
 	edits *Edits
-	id    string
+	wc    *workingCopy
 
 	mu     sync.Mutex
 	marked bool // a change was recorded since the last Flush
@@ -400,7 +450,7 @@ func (h *Handle) beforeChange() error {
 	if h.marked {
 		return nil
 	}
-	if err := h.edits.markChanged(h.id); err != nil {
+	if err := h.edits.markChanged(h.wc); err != nil {
 		return err
 	}
 	h.marked = true
@@ -415,7 +465,7 @@ func (h *Handle) Flush() error {
 	if !h.marked {
 		return nil
 	}
-	if err := h.edits.markChanged(h.id); err != nil {
+	if err := h.edits.markChanged(h.wc); err != nil {
 		return err
 	}
 	h.marked = false
@@ -424,5 +474,5 @@ func (h *Handle) Flush() error {
 
 // Close flushes and closes the file.
 func (h *Handle) Close() error {
-	return errors.Join(h.Flush(), h.file.Close(), h.edits.release(h.id))
+	return errors.Join(h.Flush(), h.file.Close(), h.edits.release(h.wc))
 }

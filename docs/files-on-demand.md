@@ -5,8 +5,8 @@ content when it is opened. `syncline mount` does the same on Linux: the whole
 drive appears in `~/OneDrive` at once, browsing never waits for the network,
 and a file is downloaded the first time a program opens it.
 
-Existing files can be edited, and the changes are uploaded. Creating, renaming
-and deleting are the next step.
+Files and folders can be created, edited, renamed and deleted, and OneDrive
+follows.
 
 ## Why FUSE
 
@@ -40,7 +40,7 @@ flowchart TD
     mountPkg --> editsPkg["edits<br/>local changes"]
     fusePkg -->|"OpenWrite, OpenRead, Stat"| editsPkg
     editsPkg -->|"pending"| statePkg
-    editsPkg -->|"Item, ReplaceFile, CreateFile"| graphPkg
+    editsPkg -->|"uploads, Move, Delete,<br/>CreateFolder"| graphPkg
     fusePkg -->|"Child, Children, Item"| statePkg[("state")]
     fusePkg -->|"Get(id, cTag)"| cachePkg
     metaPkg --> statePkg
@@ -171,6 +171,48 @@ flowchart TD
   before recording it, the next run sees its own upload as a conflict and
   makes an extra copy. Nothing is lost.
 
+## Creating, renaming and deleting
+
+| Operation | What happens | Needs a connection |
+| --- | --- | --- |
+| New file | Working copy with a temporary ID (`local-...`), uploaded like any edit | No |
+| New folder | Created on OneDrive at once | Yes |
+| Rename or move | `PATCH` at once; only local if OneDrive does not have the file yet | Yes |
+| Rename over a file | The content moves to the existing item; see below | Only if OneDrive has the moved file |
+| Delete | To OneDrive's recycle bin at once; refused (`EBUSY`) if OneDrive has a version not seen here yet | Yes, unless it was never uploaded |
+
+**Editors save by renaming.** Many write `notes.txt.tmp` and rename it over
+`notes.txt`. If that were a delete and a new file, every save would lose the
+version history and the sharing on OneDrive. Instead, `notes.txt` stays the
+same item and gets the new content:
+
+```mermaid
+sequenceDiagram
+    participant E as Editor
+    participant S as edits
+    participant O as OneDrive
+    E->>S: create notes.txt.tmp, write, close
+    Note over S: local-1, pending
+    E->>S: rename notes.txt.tmp → notes.txt
+    Note over S: local-1's content becomes<br/>the working copy of notes.txt
+    S->>O: 2 s later: ReplaceFile(notes.txt)
+    Note over O: same item, new version
+```
+
+**IDs change, inodes do not.** When OneDrive receives a new file it gives it a
+real ID, but the kernel and open programs still hold the node made for
+`local-1`. `Resolve` translates old IDs to the current one, and inode numbers
+come from the first ID (`OriginalID`), so nobody notices.
+
+- **Local-only files:** lock and swap files of vim, Kate, LibreOffice and
+  Office are never uploaded (`names.go`).
+- **Refused names:** what OneDrive does not accept (`a:b`, `CON`...) fails with
+  `EINVAL` when created, instead of never uploading.
+- **Trash:** file managers create `.Trash-1000` at the top of a mount. It is
+  refused, so they use the one in the home folder.
+- **Refreshes wait** for these operations (`Exclusive`), so an older listing
+  cannot undo them.
+
 ## The content cache
 
 Contents live in `~/.cache/syncline/<hash of item ID>/<hash of cTag>`.
@@ -217,7 +259,7 @@ would stay visible forever.
 
 ## Next stages
 
-1. **More writes:** create, rename and delete through the mount.
+1. **Background service**, so no terminal has to stay open.
 2. **Offline control:** "always keep on this device", "free up space", cache
    size limit.
 3. **Daemon:** a systemd user service that mounts at login.

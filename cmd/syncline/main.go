@@ -89,6 +89,7 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 			Dir:    edits.DefaultDir(statePath),
 			State:  store,
 			Cache:  contents,
+			Remote: client,
 			Logger: logger,
 		})
 		if err != nil {

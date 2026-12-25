@@ -9,9 +9,9 @@ import (
 
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
+	"golang.org/x/sys/unix"
 
 	"github.com/lamelapablo/syncline/internal/edits"
-	"github.com/lamelapablo/syncline/internal/state"
 )
 
 // Compile-time checks, as in fusefs.go.
@@ -22,6 +22,7 @@ var (
 	_ fs.NodeRenamer   = (*node)(nil)
 	_ fs.NodeUnlinker  = (*node)(nil)
 	_ fs.NodeRmdirer   = (*node)(nil)
+	_ fs.NodeStatfser  = (*node)(nil)
 
 	_ fs.FileReader   = (*writeHandle)(nil)
 	_ fs.FileWriter   = (*writeHandle)(nil)
@@ -38,9 +39,6 @@ func (n *node) openWrite(ctx context.Context) (*edits.Handle, syscall.Errno) {
 		return nil, syscall.EROFS
 	}
 	h, err := n.fsys.Edits.OpenWrite(ctx, n.id)
-	if errors.Is(err, state.ErrNotFound) {
-		return nil, syscall.ENOENT
-	}
 	if err != nil {
 		return nil, n.fail("opening for writing", err)
 	}
@@ -85,32 +83,97 @@ func (n *node) truncate(ctx context.Context, f fs.FileHandle, size int64) syscal
 	return fs.OK
 }
 
-// The operations below are not supported yet. They are refused explicitly
-// because go-fuse's default for some of them is to report success.
-
-// Create refuses to create a file.
-func (n *node) Create(context.Context, string, uint32, uint32, *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
-	return nil, nil, 0, syscall.EROFS
+// Create makes a new file and opens it.
+func (n *node) Create(ctx context.Context, name string, flags, _ uint32, out *fuse.EntryOut) (*fs.Inode, fs.FileHandle, uint32, syscall.Errno) {
+	if n.fsys.Edits == nil {
+		return nil, nil, 0, syscall.EROFS
+	}
+	h, it, err := n.fsys.Edits.Create(ctx, n.itemID(), name)
+	if errors.Is(err, edits.ErrExists) && flags&syscall.O_EXCL == 0 {
+		// It appeared after the kernel looked: open it, as open(2) would.
+		if it, err = n.fsys.State.Child(ctx, n.itemID(), name); err == nil {
+			h, err = n.fsys.Edits.OpenWrite(ctx, it.ID)
+		}
+		if err == nil && flags&syscall.O_TRUNC != 0 {
+			err = h.Truncate(0)
+		}
+	}
+	if err != nil {
+		return nil, nil, 0, n.fail("creating "+name, err)
+	}
+	inode := n.child(ctx, it, out)
+	return inode, &writeHandle{n: inode.Operations().(*node), h: h}, 0, fs.OK
 }
 
-// Mkdir refuses to create a folder.
-func (n *node) Mkdir(context.Context, string, uint32, *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	return nil, syscall.EROFS
+// Mkdir creates a folder.
+func (n *node) Mkdir(ctx context.Context, name string, _ uint32, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
+	if n.fsys.Edits == nil {
+		return nil, syscall.EROFS
+	}
+	it, err := n.fsys.Edits.CreateFolder(ctx, n.itemID(), name)
+	if err != nil {
+		return nil, n.fail("creating folder "+name, err)
+	}
+	return n.child(ctx, it, out), fs.OK
 }
 
-// Rename refuses to rename or move an entry.
-func (n *node) Rename(context.Context, string, fs.InodeEmbedder, string, uint32) syscall.Errno {
-	return syscall.EROFS
+// Rename moves an entry of this folder to another folder, another name, or
+// both.
+func (n *node) Rename(ctx context.Context, name string, newParent fs.InodeEmbedder, newName string, flags uint32) syscall.Errno {
+	if n.fsys.Edits == nil {
+		return syscall.EROFS
+	}
+	if flags&^unix.RENAME_NOREPLACE != 0 {
+		return syscall.EINVAL // swapping two files is not supported
+	}
+	it, err := n.fsys.State.Child(ctx, n.itemID(), name)
+	if err == nil {
+		replace := flags&unix.RENAME_NOREPLACE == 0
+		err = n.fsys.Edits.Rename(ctx, it.ID, newParent.(*node).itemID(), newName, replace)
+	}
+	if err != nil {
+		return n.fail("renaming "+name, err)
+	}
+	return fs.OK
 }
 
-// Unlink refuses to delete a file.
-func (n *node) Unlink(context.Context, string) syscall.Errno {
-	return syscall.EROFS
+// Unlink deletes a file.
+func (n *node) Unlink(ctx context.Context, name string) syscall.Errno {
+	return n.remove(ctx, name, (*edits.Edits).Remove)
 }
 
-// Rmdir refuses to delete a folder.
-func (n *node) Rmdir(context.Context, string) syscall.Errno {
-	return syscall.EROFS
+// Rmdir deletes an empty folder.
+func (n *node) Rmdir(ctx context.Context, name string) syscall.Errno {
+	return n.remove(ctx, name, (*edits.Edits).RemoveFolder)
+}
+
+// remove deletes the entry called name with the given method of Edits.
+func (n *node) remove(ctx context.Context, name string, method func(*edits.Edits, context.Context, string) error) syscall.Errno {
+	if n.fsys.Edits == nil {
+		return syscall.EROFS
+	}
+	it, err := n.fsys.State.Child(ctx, n.itemID(), name)
+	if err == nil {
+		err = method(n.fsys.Edits, ctx, it.ID)
+	}
+	if err != nil {
+		return n.fail("deleting "+name, err)
+	}
+	return fs.OK
+}
+
+// Statfs reports the space of the local disk that holds the changes: file
+// managers refuse to copy to a filesystem that seems full.
+func (n *node) Statfs(_ context.Context, out *fuse.StatfsOut) syscall.Errno {
+	if n.fsys.Edits == nil {
+		return fs.OK
+	}
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(n.fsys.Edits.Dir(), &st); err != nil {
+		return n.fail("statfs", err)
+	}
+	out.FromStatfsT(&st)
+	return fs.OK
 }
 
 // writeHandle is a file open for writing.

@@ -83,6 +83,51 @@ func (d *fakeDrive) CreateFile(_ context.Context, parent, name string, r io.Read
 	return d.receive("id-of-"+name, parent, name, r)
 }
 
+func (d *fakeDrive) CreateFolder(_ context.Context, parent, name string) (graph.DriveItem, error) {
+	if d.fail != nil {
+		return graph.DriveItem{}, d.fail
+	}
+	id := "id-of-" + name
+	d.items[id] = graph.DriveItem{ID: id, Name: name, Folder: &graph.Folder{}, ParentReference: &graph.ItemReference{ID: parent}}
+	return d.items[id], nil
+}
+
+func (d *fakeDrive) Move(_ context.Context, id, parent, name string) (graph.DriveItem, error) {
+	if d.fail != nil {
+		return graph.DriveItem{}, d.fail
+	}
+	it := d.items[id]
+	it.Name, it.ParentReference = name, &graph.ItemReference{ID: parent}
+	d.items[id] = it
+	return it, nil
+}
+
+func (d *fakeDrive) Delete(_ context.Context, id, ctag string) error {
+	if d.fail != nil {
+		return d.fail
+	}
+	it, ok := d.items[id]
+	if !ok {
+		return &graph.APIError{StatusCode: http.StatusNotFound}
+	}
+	if ctag != "" && ctag != it.CTag {
+		return &graph.APIError{StatusCode: http.StatusPreconditionFailed}
+	}
+	delete(d.items, id)
+	return nil
+}
+
+// named returns the content of the drive's file with the given parent and
+// name, or "(none)".
+func (d *fakeDrive) named(parent, name string) string {
+	for id, it := range d.items {
+		if it.Name == name && it.ParentReference != nil && it.ParentReference.ID == parent {
+			return d.contents[id]
+		}
+	}
+	return "(none)"
+}
+
 type fixture struct {
 	edits *Edits
 	up    *Uploader
@@ -124,7 +169,7 @@ func newFixture(t *testing.T) *fixture {
 
 func (f *fixture) open(t *testing.T, dir string) *Edits {
 	t.Helper()
-	e, err := Open(ctx, Config{Dir: dir, State: f.state, Cache: f.cache, Now: func() time.Time { return f.now }})
+	e, err := Open(ctx, Config{Dir: dir, State: f.state, Cache: f.cache, Remote: f.drive, Now: func() time.Time { return f.now }})
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)
 	}
@@ -491,5 +536,42 @@ func TestOpenTwiceIsRefused(t *testing.T) {
 	_, err := Open(ctx, f.edits.cfg)
 	if !errors.Is(err, ErrInUse) {
 		t.Errorf("Open() error = %v, want %v", err, ErrInUse)
+	}
+}
+
+// swappingCache runs hook once after handing out a path, standing in for
+// something that happens before the caller opens the file.
+type swappingCache struct {
+	Cache
+	hook func()
+}
+
+func (c *swappingCache) Get(ctx context.Context, id, ctag string) (string, error) {
+	path, err := c.Cache.Get(ctx, id, ctag)
+	if hook := c.hook; hook != nil {
+		c.hook = nil
+		hook()
+	}
+	return path, err
+}
+
+func TestOpenWriteWhileUploadFinishes(t *testing.T) {
+	f := newFixture(t)
+	// Between finding the cached n1 and opening it, a save finishes uploading
+	// and n1 is replaced by up-1.
+	c := &swappingCache{Cache: f.cache}
+	c.hook = func() { f.save(t, "notes", "saved"); f.push(t) }
+	f.edits.cfg.Cache = c
+
+	h := f.openWrite(t, "notes")
+	if _, err := h.WriteAt([]byte("!"), 5); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.push(t)
+	if got := f.drive.contents["notes"]; got != "saved!" || len(f.drive.items) != 3 {
+		t.Errorf("drive has %q and %d items, want the write on top of the save and no conflict", got, len(f.drive.items))
 	}
 }

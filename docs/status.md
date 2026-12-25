@@ -12,14 +12,14 @@ _Last updated: 2026-12-25._
 Roadmap stages 1 and 3 are done (stage 2, full download, was replaced by
 stage 3), and stage 4 (writes) is in progress. `syncline mount` shows the
 whole OneDrive in `~/OneDrive`, downloads a file the first time it is opened,
-and uploads changes made to **existing** files.
+and sends to OneDrive what is created, edited, renamed or deleted there.
 
 | Command | State |
 | --- | --- |
 | `syncline login` | Works. Device code flow, token saved with mode `0600`. |
 | `syncline whoami` | Works. |
 | `syncline ls [path]` | Works. Lists one OneDrive folder through Graph. |
-| `syncline mount` | Works. Existing files can be edited. Ctrl+C unmounts. |
+| `syncline mount` | Works, with changes in both directions. Ctrl+C unmounts. |
 
 ## Verified against the real account
 
@@ -45,6 +45,10 @@ files, 838 folders), not only in unit tests:
 
 **Not verified yet:**
 
+- **Creating, renaming and deleting on the real OneDrive.** Tested with real
+  programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server. In
+  particular: whether `DELETE` accepts a cTag in `If-Match`, and what `PATCH`
+  answers when the name is taken.
 - **Conflict copies on the real OneDrive**, and whether `CreateFile` refuses a
   taken name. Covered by tests with real FUSE mounts but a fake server.
 - Saving from KDE programs and LibreOffice.
@@ -55,9 +59,10 @@ files, 838 folders), not only in unit tests:
 
 ## Known limitations
 
-- **Only existing files can be edited**, up to 250 MB. Nothing can be created,
-  renamed or deleted through the mount. Programs that save through a temporary
-  file and a rename, such as LibreOffice, cannot save yet.
+- **Files over 250 MB** can be read but not created or edited.
+- **Renaming, deleting and creating folders need a connection.**
+- OneDrive ignores case in names and Linux does not: creating `Notes.txt` next
+  to `notes.txt` ends in a conflict copy.
 - Changing only a file's date is accepted but not sent to OneDrive, and after
   an upload the date becomes OneDrive's.
 - **Shared-folder shortcuts** (`remoteItem`, folders shared with you and
@@ -106,10 +111,13 @@ Suggested order, each with TDD and its own commit:
 3. ~~`state`: record of pending uploads (migration 3).~~ Done.
 4. ~~Edit existing files: `edits` (working copies, upload, conflicts), `fusefs`
    and `mount`.~~ Done.
-5. `fusefs`: `Create`, `Rename`, `Unlink`, `Rmdir`, `Mkdir`. New files need a
-   local ID until OneDrive gives them one.
-6. Real test from Dolphin and LibreOffice (which saves through a temporary
+5. ~~Create, rename and delete files and folders.~~ Done. Next: try them on the
+   real OneDrive.
+6. Real test from Dolphin, Kate and LibreOffice (which save through a temporary
    file and a rename).
+7. A basic systemd user service, brought forward from stage 6: start at login,
+   restart on failure, unmount cleanly. Today, closing the terminal probably
+   leaves a dead mount, because `SIGHUP` is not handled.
 
 ## Later stages
 

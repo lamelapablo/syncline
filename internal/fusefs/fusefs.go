@@ -1,7 +1,7 @@
 // Package fusefs is the FUSE filesystem that shows OneDrive in a local
 // folder. Listings and attributes come from the state database, so they
 // never wait for the network; a file's content is fetched only when the file
-// is opened. Existing files can be edited if FS.Edits is set.
+// is opened. Files can be changed if FS.Edits is set.
 package fusefs
 
 import (
@@ -95,34 +95,49 @@ var (
 
 // Lookup finds the entry called name in this folder.
 func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs.Inode, syscall.Errno) {
-	it, err := n.fsys.State.Child(ctx, n.id, name)
+	it, err := n.fsys.State.Child(ctx, n.itemID(), name)
 	if errors.Is(err, state.ErrNotFound) {
 		return nil, syscall.ENOENT
 	}
 	if err != nil {
 		return nil, n.fail("lookup", err)
 	}
+	return n.child(ctx, it, out), fs.OK
+}
+
+// child returns the inode for it, an entry of this folder, and describes it
+// in out.
+func (n *node) child(ctx context.Context, it state.Item, out *fuse.EntryOut) *fs.Inode {
 	n.fsys.fillAttr(it, &out.Attr)
 	child := &node{fsys: n.fsys, id: it.ID}
-	return n.NewInode(ctx, child, fs.StableAttr{Mode: fileType(it), Ino: inode(it.ID)}), fs.OK
+	return n.NewInode(ctx, child, fs.StableAttr{Mode: fileType(it), Ino: n.fsys.inode(it.ID)})
+}
+
+// itemID returns the item's current ID, which changes when OneDrive receives
+// a new file.
+func (n *node) itemID() string {
+	if n.fsys.Edits == nil {
+		return n.id
+	}
+	return n.fsys.Edits.Resolve(n.id)
 }
 
 // Readdir lists this folder.
 func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
-	items, err := n.fsys.State.Children(ctx, n.id)
+	items, err := n.fsys.State.Children(ctx, n.itemID())
 	if err != nil {
 		return nil, n.fail("readdir", err)
 	}
 	entries := make([]fuse.DirEntry, len(items))
 	for i, it := range items {
-		entries[i] = fuse.DirEntry{Name: it.Name, Mode: fileType(it), Ino: inode(it.ID)}
+		entries[i] = fuse.DirEntry{Name: it.Name, Mode: fileType(it), Ino: n.fsys.inode(it.ID)}
 	}
 	return fs.NewListDirStream(entries), fs.OK
 }
 
 // Getattr reports size, dates and permissions.
 func (n *node) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	it, err := n.fsys.State.Item(ctx, n.id)
+	it, err := n.fsys.State.Item(ctx, n.itemID())
 	if errors.Is(err, state.ErrNotFound) {
 		return syscall.ENOENT // deleted on OneDrive since the kernel looked it up
 	}
@@ -144,44 +159,72 @@ func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, s
 		}
 		return &writeHandle{n: n, h: h}, 0, fs.OK
 	}
-	if n.fsys.Edits != nil {
-		f, err := n.fsys.Edits.OpenRead(n.id)
-		if err != nil {
-			return nil, 0, n.fail("opening working copy", err)
-		}
-		if f != nil {
-			return &readHandle{f}, 0, fs.OK
-		}
-	}
-	it, err := n.fsys.State.Item(ctx, n.id)
-	if errors.Is(err, state.ErrNotFound) {
-		return nil, 0, syscall.ENOENT
+	fh, err := n.openRead(ctx)
+	// An upload or a refresh that ends right now replaces the cached version
+	// we were about to open. Trying again finds the new one.
+	for attempt := 1; errors.Is(err, os.ErrNotExist) && attempt < maxOpenAttempts; attempt++ {
+		fh, err = n.openRead(ctx)
 	}
 	if err != nil {
 		return nil, 0, n.fail("open", err)
 	}
+	return fh, 0, fs.OK
+}
 
+// maxOpenAttempts limits how often opening a file starts over.
+const maxOpenAttempts = 10
+
+// openRead opens the working copy, or else the cached content.
+func (n *node) openRead(ctx context.Context) (fs.FileHandle, error) {
+	if n.fsys.Edits != nil {
+		f, err := n.fsys.Edits.OpenRead(n.id)
+		if err != nil {
+			return nil, fmt.Errorf("opening working copy: %w", err)
+		}
+		if f != nil {
+			return &readHandle{f}, nil
+		}
+	}
+	it, err := n.fsys.State.Item(ctx, n.itemID())
+	if err != nil {
+		return nil, err
+	}
 	path, err := n.fsys.Contents.Get(ctx, it.ID, it.CTag)
 	if err != nil {
-		return nil, 0, n.fail("fetching "+it.Name, err)
+		return nil, fmt.Errorf("fetching %s: %w", it.Name, err)
 	}
 	fd, err := syscall.Open(path, syscall.O_RDONLY|syscall.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, 0, n.fail("opening cached "+it.Name, err)
+		return nil, fmt.Errorf("opening cached %s: %w", it.Name, err)
 	}
-	return fs.NewLoopbackFile(fd), 0, fs.OK
+	return fs.NewLoopbackFile(fd), nil
+}
+
+// errnos are the numbers for the errors a program can do something about.
+var errnos = []struct {
+	err   error
+	errno syscall.Errno
+}{
+	{state.ErrNotFound, syscall.ENOENT},
+	{graph.ErrTooLarge, syscall.EFBIG},
+	{edits.ErrExists, syscall.EEXIST},
+	{edits.ErrNotEmpty, syscall.ENOTEMPTY},
+	{edits.ErrInvalidName, syscall.EINVAL},
+	{edits.ErrChanged, syscall.EBUSY},
 }
 
 // fail turns err into the error number returned to the program. A request
 // the kernel interrupted (the program was stopped, or gave up waiting)
-// becomes EINTR, and a file over the upload limit EFBIG ("file too large").
-// Neither is logged: nothing went wrong here. Anything else is logged and becomes EIO, the generic "input/output error".
+// becomes EINTR, and refusals have their own numbers. Neither is logged:
+// nothing went wrong here. Anything else is logged and becomes EIO, the generic "input/output error".
 func (n *node) fail(op string, err error) syscall.Errno {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return syscall.EINTR
 	}
-	if errors.Is(err, graph.ErrTooLarge) {
-		return syscall.EFBIG
+	for _, known := range errnos {
+		if errors.Is(err, known.err) {
+			return known.errno
+		}
 	}
 	n.fsys.logger().Error("filesystem operation failed", "op", op, "id", n.id, "err", err)
 	return syscall.EIO
@@ -218,6 +261,15 @@ func fileType(it state.Item) uint32 {
 		return fuse.S_IFDIR
 	}
 	return fuse.S_IFREG
+}
+
+// inode returns the inode number of the item, which stays the same when a new
+// file gets its ID from OneDrive.
+func (f *FS) inode(id string) uint64 {
+	if f.Edits != nil {
+		id = f.Edits.OriginalID(id)
+	}
+	return inode(id)
 }
 
 // inode derives a stable inode number from a OneDrive ID, so the kernel and

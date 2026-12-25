@@ -25,7 +25,7 @@ const maxConflictNames = 100
 // Remote is the part of OneDrive an Uploader needs. *graph.Client implements
 // it.
 type Remote interface {
-	Item(ctx context.Context, id string) (graph.DriveItem, error)
+	Drive
 	ReplaceFile(ctx context.Context, id string, r io.Reader, size int64) (graph.DriveItem, error)
 	CreateFile(ctx context.Context, parentID, name string, r io.Reader, size int64) (graph.DriveItem, error)
 }
@@ -75,17 +75,30 @@ func (u *Uploader) push(ctx context.Context, p state.Pending) error {
 		return err
 	}
 	size := info.Size()
+	item, err := u.Edits.cfg.State.Item(ctx, p.ItemID)
+	if errors.Is(err, state.ErrNotFound) {
+		return nil // deleted here a moment ago
+	}
+	if err != nil {
+		return err
+	}
+	if localOnly(item.Name) {
+		return nil
+	}
 	// A new reader for every attempt, always from the start.
 	content := func() io.Reader { return io.NewSectionReader(f, 0, size) }
 
+	if isLocal(p.ItemID) {
+		return u.pushNew(ctx, p, item, nil, content, size)
+	}
 	remote, err := u.Remote.Item(ctx, p.ItemID)
 	switch {
 	case hasStatus(err, http.StatusNotFound):
-		return u.pushCopy(ctx, p, nil, content, size)
+		return u.pushNew(ctx, p, item, nil, content, size)
 	case err != nil:
 		return err
 	case remote.CTag != p.BaseCTag:
-		return u.pushCopy(ctx, p, &remote, content, size)
+		return u.pushNew(ctx, p, item, &remote, content, size)
 	}
 
 	uploaded, err := u.Remote.ReplaceFile(ctx, p.ItemID, content(), size)
@@ -95,14 +108,11 @@ func (u *Uploader) push(ctx context.Context, p state.Pending) error {
 	return u.Edits.finishReplace(p, uploaded)
 }
 
-// pushCopy uploads the local version as a new file. remote is the version on
-// OneDrive it conflicts with, or nil if the file was deleted there.
-func (u *Uploader) pushCopy(ctx context.Context, p state.Pending, remote *graph.DriveItem, content func() io.Reader, size int64) error {
+// pushNew uploads the local version of item as a new file. remote is the
+// version on OneDrive it conflicts with, or nil if OneDrive does not have the
+// file: it was created here, or deleted there.
+func (u *Uploader) pushNew(ctx context.Context, p state.Pending, item state.Item, remote *graph.DriveItem, content func() io.Reader, size int64) error {
 	cfg := u.Edits.cfg
-	item, err := cfg.State.Item(ctx, p.ItemID)
-	if err != nil {
-		return err
-	}
 	parent, name := item.ParentID, item.Name
 	if remote != nil {
 		name = remote.Name
@@ -115,7 +125,7 @@ func (u *Uploader) pushCopy(ctx context.Context, p state.Pending, remote *graph.
 		return err
 	}
 
-	// Attempt 0 is the original name, free only if the file was deleted.
+	// Attempt 0 is the original name, which a conflicting version has taken.
 	attempt := 0
 	if remote != nil {
 		attempt = 1
@@ -136,26 +146,103 @@ func (u *Uploader) pushCopy(ctx context.Context, p state.Pending, remote *graph.
 		case err != nil:
 			return err
 		}
-		reason := "a file changed both here and on OneDrive; the local version was saved as a separate file"
-		if remote == nil {
-			reason = "a file changed here but was deleted on OneDrive; it was uploaded again"
+		if remote != nil || attempt > 0 {
+			cfg.Logger.Warn("a file changed both here and on OneDrive; the local version was saved as a separate file",
+				"file", name, "saved as", candidate)
+		} else if !isLocal(p.ItemID) {
+			cfg.Logger.Warn("a file changed here but was deleted on OneDrive; it was uploaded again", "file", name)
 		}
-		cfg.Logger.Warn(reason, "file", name, "saved as", candidate)
-		return u.Edits.finishCopy(p, toItem(created, parent, candidate), remote)
+		saved := toItem(created, parent, candidate)
+		if remote != nil {
+			return u.Edits.finishCopy(p, saved, *remote)
+		}
+		return u.finishNew(ctx, p, item, saved)
 	}
 	return fmt.Errorf("no free name for a conflict copy of %q", name)
 }
 
+// finishNew records that item, which OneDrive did not have, is there now as
+// created, and passes on what happened to the file during the upload.
+func (u *Uploader) finishNew(ctx context.Context, p state.Pending, item, created state.Item) error {
+	now, err := u.Edits.adoptID(p, item, created)
+	if errors.Is(err, state.ErrNotFound) {
+		// Deleted here, or renamed over another file.
+		return u.Remote.Delete(ctx, created.ID, "")
+	}
+	if err != nil {
+		return err
+	}
+	if now.ParentID != created.ParentID || now.Name != created.Name {
+		_, err = u.Remote.Move(ctx, now.ID, now.ParentID, now.Name)
+	}
+	return err
+}
+
+// adoptID replaces the item sent with created, the same file under the ID
+// OneDrive gave it, and returns it as it is now: if it was renamed during the
+// upload, it keeps the newer name. If it no longer exists, the error is
+// state.ErrNotFound.
+func (e *Edits) adoptID(p state.Pending, sent, created state.Item) (state.Item, error) {
+	ctx := context.Background() // see finishReplace
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	wc := e.copies[p.ItemID]
+	if wc == nil {
+		return state.Item{}, state.ErrNotFound
+	}
+	// Both names exist until the state is saved, so a crash loses nothing.
+	oldPath, newPath := e.path(p.ItemID), e.path(created.ID)
+	if err := os.Link(oldPath, newPath); err != nil {
+		return state.Item{}, err
+	}
+	var done bool
+	err := e.cfg.State.InTx(ctx, func(tx *state.Store) (err error) {
+		current, err := tx.Item(ctx, p.ItemID)
+		if err != nil {
+			return err
+		}
+		if current.ParentID != sent.ParentID || current.Name != sent.Name {
+			created.ParentID, created.Name = current.ParentID, current.Name
+		}
+		if done, err = tx.ClearPending(ctx, p.ItemID, p.Revision); err != nil {
+			return err
+		}
+		if !done {
+			if err := tx.MovePending(ctx, p.ItemID, created.ID, created.CTag); err != nil {
+				return err
+			}
+		}
+		if err := tx.DeleteItem(ctx, p.ItemID); err != nil {
+			return err
+		}
+		return tx.PutItem(ctx, created)
+	})
+	if err != nil {
+		_ = os.Remove(newPath) // report the real error
+		return state.Item{}, err
+	}
+	delete(e.copies, p.ItemID)
+	e.copies[created.ID] = wc
+	wc.id, wc.item, wc.base = created.ID, created, created.CTag
+	e.changeID(p.ItemID, created.ID)
+	if err := os.Remove(oldPath); err != nil {
+		e.cfg.Logger.Warn("could not remove a working copy", "id", p.ItemID, "err", err)
+	}
+	if done {
+		e.retire(created.ID, created.ID, created.CTag)
+	}
+	return created, nil
+}
+
 // openIdle opens the item's working copy to upload it. It returns nil if the
-// file is open for writing: its content may be half written.
+// file is open for writing, because its content may be half written, or if it
+// was deleted since the upload was planned.
 func (e *Edits) openIdle(id string) (*os.File, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	wc := e.copies[id]
-	if wc == nil {
-		return nil, errors.New("no working copy")
-	}
-	if wc.writers > 0 {
+	if wc == nil || wc.writers > 0 {
 		return nil, nil
 	}
 	return os.Open(e.path(id))
@@ -186,10 +273,16 @@ func (e *Edits) finishReplace(p state.Pending, uploaded graph.DriveItem) error {
 		item.CTag, item.Size, item.ModTime = uploaded.CTag, uploaded.Size, uploaded.LastModified
 		return tx.PutItem(ctx, item)
 	})
+	if errors.Is(err, state.ErrNotFound) {
+		return nil // deleted here during the upload, and on OneDrive as well
+	}
 	if err != nil {
 		return err
 	}
 	wc := e.copies[p.ItemID]
+	if wc == nil {
+		return nil // its content was moved to another file meanwhile
+	}
 	wc.base = uploaded.CTag
 	if done {
 		e.retire(p.ItemID, p.ItemID, uploaded.CTag)
@@ -197,9 +290,9 @@ func (e *Edits) finishReplace(p state.Pending, uploaded graph.DriveItem) error {
 	return nil
 }
 
-// finishCopy records that p reached OneDrive as a new file, created. remote is
-// the version of the original file there, or nil if it was deleted.
-func (e *Edits) finishCopy(p state.Pending, created state.Item, remote *graph.DriveItem) error {
+// finishCopy records that p reached OneDrive as a conflict copy, created.
+// remote is the version of the original file there.
+func (e *Edits) finishCopy(p state.Pending, created state.Item, remote graph.DriveItem) error {
 	ctx := context.Background() // see finishReplace
 
 	e.mu.Lock()
@@ -213,14 +306,11 @@ func (e *Edits) finishCopy(p state.Pending, created state.Item, remote *graph.Dr
 			// If it was saved again meanwhile, the newer change conflicts too.
 			return err
 		}
-		if remote == nil {
-			return tx.DeleteItem(ctx, p.ItemID)
-		}
 		original, err := tx.Item(ctx, p.ItemID)
 		if err != nil {
 			return err
 		}
-		return tx.PutItem(ctx, toItem(*remote, original.ParentID, original.Name))
+		return tx.PutItem(ctx, toItem(remote, original.ParentID, original.Name))
 	})
 	if err != nil {
 		return err

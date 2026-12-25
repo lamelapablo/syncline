@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -26,6 +28,7 @@ type fakeRemote struct {
 	contents map[string]string
 
 	uploads   int
+	created   int
 	uploadErr error
 }
 
@@ -38,7 +41,9 @@ func (f *fakeRemote) failUploads(err error) {
 func (f *fakeRemote) Delta(ctx context.Context, link string) (graph.DeltaResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return f.result, f.err
+	result := f.result
+	result.Items = slices.Clone(f.result.Items) // uploads change the original
+	return result, f.err
 }
 
 func (f *fakeRemote) Download(ctx context.Context, id string, w io.Writer) (int64, error) {
@@ -97,6 +102,7 @@ func newTestService(t *testing.T, remote *fakeRemote) *testService {
 			Refresher: &meta.Refresher{Remote: remote, State: st},
 			Cache:     c,
 			Interval:  20 * time.Millisecond,
+			Logger:    slog.New(slog.NewTextHandler(t.Output(), nil)),
 		},
 		remote: remote, cache: c, dir: dir,
 	}

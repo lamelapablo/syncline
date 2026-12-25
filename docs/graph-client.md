@@ -289,8 +289,7 @@ flowchart TD
 ## Changing items (`items.go`)
 
 These functions ([`items.go`](../internal/graph/items.go)) change the drive
-without sending file contents. Only `Item` is used so far, to detect conflicts
-before an upload.
+without sending file contents. The `edits` package uses them.
 
 | Function | Request | Notes |
 | --- | --- | --- |

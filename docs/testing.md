@@ -87,6 +87,13 @@ its tests, can set them.
 `t.TempDir()` creates a fresh directory that Go deletes after the test. The
 token store tests write there and check the real file modes on disk.
 
+## Programs inside a test mount
+
+The end-to-end tests in `internal/mount` run real programs (`cp`, `mv`, `vim`)
+in a mount served by the test process itself. Never set `cmd.Dir` to a folder in
+that mount, use `cd` in a shell script: the child would enter the folder while
+the parent is still blocked starting it and cannot answer, and both hang.
+
 ## Conventions
 
 - **Table-driven tests:** a slice of cases and a loop with `t.Run(tt.name, ...)`.
