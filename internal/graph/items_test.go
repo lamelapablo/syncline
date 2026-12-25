@@ -66,3 +66,23 @@ func TestCreateFolderNameTaken(t *testing.T) {
 		t.Errorf("CreateFolder() error = %v, want *APIError with status 409", err)
 	}
 }
+
+func TestMove(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		checkRequest(t, r, http.MethodPatch, "/me/drive/items/ABC%21123", map[string]any{
+			"name":            "new.txt",
+			"parentReference": map[string]any{"id": "DIR!2"},
+		})
+		writeJSON(t, w, http.StatusOK, map[string]any{
+			"id": "ABC!123", "name": "new.txt", "parentReference": map[string]any{"id": "DIR!2"},
+		})
+	})
+
+	got, err := c.Move(context.Background(), "ABC!123", "DIR!2", "new.txt")
+	if err != nil {
+		t.Fatalf("Move() error = %v", err)
+	}
+	if got.Name != "new.txt" || got.ParentReference == nil || got.ParentReference.ID != "DIR!2" {
+		t.Errorf("Move() = %+v, want the item under its new name and parent", got)
+	}
+}

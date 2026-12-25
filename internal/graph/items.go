@@ -26,6 +26,22 @@ func (c *Client) CreateFolder(ctx context.Context, parentID, name string) (Drive
 	return item, nil
 }
 
+// Move renames the item with the given ID to name and puts it in the folder
+// with ID parentID, in one step. Pass the current parent to only rename, or
+// the current name to only move.
+func (c *Client) Move(ctx context.Context, id, parentID, name string) (DriveItem, error) {
+	in := struct {
+		Name            string        `json:"name"`
+		ParentReference ItemReference `json:"parentReference"`
+	}{Name: name, ParentReference: ItemReference{ID: parentID}}
+
+	var item DriveItem
+	if err := c.sendJSON(ctx, http.MethodPatch, itemPath(id), in, &item); err != nil {
+		return DriveItem{}, fmt.Errorf("moving %s to %q: %w", id, name, err)
+	}
+	return item, nil
+}
+
 // itemPath returns the Graph API path of the item with the given ID.
 func itemPath(id string) string {
 	return "/me/drive/items/" + url.PathEscape(id)

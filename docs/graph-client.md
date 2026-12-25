@@ -294,3 +294,4 @@ without sending file contents. Like the uploads, nothing calls them yet.
 | Function | Request | Notes |
 | --- | --- | --- |
 | `CreateFolder` | `POST /items/{parent}/children` | Fails with 409 if the name is taken. |
+| `Move` | `PATCH /items/{id}` | Renames and moves in one request. Microsoft does not document what happens if the name is taken. |
