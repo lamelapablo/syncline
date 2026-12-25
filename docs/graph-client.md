@@ -285,3 +285,12 @@ flowchart TD
 - The caller passes the size because an `io.Reader` does not know it, and
   keeps ownership of the reader: `io.NopCloser` stops the HTTP client from
   closing it.
+
+## Changing items (`items.go`)
+
+These functions ([`items.go`](../internal/graph/items.go)) change the drive
+without sending file contents. Like the uploads, nothing calls them yet.
+
+| Function | Request | Notes |
+| --- | --- | --- |
+| `CreateFolder` | `POST /items/{parent}/children` | Fails with 409 if the name is taken. |

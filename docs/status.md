@@ -91,8 +91,9 @@ Decisions to take before writing code:
 Suggested order, each with TDD and its own commit:
 
 1. `graph`: ~~simple upload (PUT `/content`)~~ done (`CreateFile`,
-   `ReplaceFile`), tested only against a fake server; next, `PATCH`
-   rename/move, `DELETE`, create folder.
+   `ReplaceFile`) and create folder (`CreateFolder`), tested only against a
+   fake server; next, `PATCH`
+   rename/move and `DELETE`.
 2. `graph`: upload sessions for files over 250 MB.
 3. `state`: a "dirty" flag (migration 3) and queries for pending uploads.
 4. `fusefs`: `Create`, `Write`, `Flush`, `Setattr` (truncate), `Rename`,

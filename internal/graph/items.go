@@ -1,0 +1,47 @@
+package graph
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/url"
+)
+
+// CreateFolder creates an empty folder called name in the folder with ID
+// parentID, and returns it. If the name is taken, the error wraps an
+// *APIError with status 409.
+func (c *Client) CreateFolder(ctx context.Context, parentID, name string) (DriveItem, error) {
+	in := struct {
+		Name             string   `json:"name"`
+		Folder           struct{} `json:"folder"` // {} marks the new item as a folder
+		ConflictBehavior string   `json:"@microsoft.graph.conflictBehavior"`
+	}{Name: name, ConflictBehavior: "fail"}
+
+	var item DriveItem
+	if err := c.sendJSON(ctx, http.MethodPost, itemPath(parentID)+"/children", in, &item); err != nil {
+		return DriveItem{}, fmt.Errorf("creating folder %q: %w", name, err)
+	}
+	return item, nil
+}
+
+// itemPath returns the Graph API path of the item with the given ID.
+func itemPath(id string) string {
+	return "/me/drive/items/" + url.PathEscape(id)
+}
+
+// sendJSON sends in as JSON to path (relative to BaseURL) and decodes the
+// response into out.
+func (c *Client) sendJSON(ctx context.Context, method, path string, in, out any) error {
+	body, err := json.Marshal(in)
+	if err != nil {
+		return fmt.Errorf("encoding request: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	return c.do(req, out)
+}
