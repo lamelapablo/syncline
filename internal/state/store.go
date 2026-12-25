@@ -69,6 +69,15 @@ var migrations = []string{
 	ALTER TABLE items ADD COLUMN mtime_ns INTEGER NOT NULL DEFAULT 0;
 	DROP INDEX IF EXISTS items_parent;
 	CREATE INDEX items_parent_name ON items(parent_id, name);`,
+
+	// 3: local changes waiting to be uploaded. No foreign key to items on
+	// purpose: a change must survive its item being deleted on OneDrive.
+	`CREATE TABLE pending (
+		item_id    TEXT PRIMARY KEY,
+		base_ctag  TEXT NOT NULL,      -- '' for files created locally
+		revision   INTEGER NOT NULL,
+		changed_ns INTEGER NOT NULL
+	);`,
 }
 
 // DefaultPath returns where Syncline keeps its state by default:

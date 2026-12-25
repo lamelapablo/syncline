@@ -70,18 +70,16 @@ files, 838 folders), not only in unit tests:
 Goal: create, edit, rename and delete files from Dolphin, and have the
 changes reach OneDrive.
 
-Decisions to take before writing code:
+Design decisions:
 
-1. **When to upload.** On `close`/`flush` after a write, or after a quiet
-   period (editors save several times in a row)? A short debounce after
-   the last close is the usual answer.
+1. **When to upload.** Proposed: about 2 seconds after the last save, because
+   editors save several times in a row.
 2. **Where writes go.** Write into a local copy in the cache, mark it as
    "dirty" in the state database, and upload from there. The dirty mark must
    survive a crash so the upload resumes on the next mount.
-3. **Conflicts.** If the file changed on OneDrive (new cTag) while it was
-   being edited locally, never overwrite either version. Common choice: keep
-   the remote one under its name and upload the local one as
-   `name (conflict YYYY-MM-DD).ext`.
+3. **Conflicts.** Decided: keep both. If the file changed on OneDrive (new
+   cTag) while it was being edited locally, the remote one keeps its name and
+   the local one is uploaded as `name (conflict YYYY-MM-DD).ext`.
 4. **Large files.** Graph accepts simple uploads only up to 250 MB; larger
    files need an *upload session* sent in chunks.
 5. **Renames and deletes** map to Graph `PATCH` (new name or parent) and
@@ -95,7 +93,10 @@ Suggested order, each with TDD and its own commit:
    only against a fake server and not used by the mount yet. To check on the
    real service: what `Move` does when the name is taken.
 2. `graph`: upload sessions for files over 250 MB.
-3. `state`: a "dirty" flag (migration 3) and queries for pending uploads.
+3. ~~`state`: record of pending uploads (migration 3).~~ Done (`MarkPending`,
+   `PendingUploads`, `ClearPending`), not used by the mount yet. When it is,
+   `meta` and `mount.refresh` must stop overwriting or dropping the local
+   content of pending files.
 4. `fusefs`: `Create`, `Write`, `Flush`, `Setattr` (truncate), `Rename`,
    `Unlink`, `Rmdir`, `Mkdir`; remove the read-only option.
 5. An uploader goroutine in `mount` that drains pending uploads, with

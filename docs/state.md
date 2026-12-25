@@ -40,7 +40,14 @@ erDiagram
         INTEGER mtime_ns "modified, Unix nanoseconds"
         TEXT ctag "content tag"
     }
+    pending {
+        TEXT item_id PK "file changed locally"
+        TEXT base_ctag "version the change started from"
+        INTEGER revision "grows with every local change"
+        INTEGER changed_ns "last local change, Unix nanoseconds"
+    }
     items |o--o{ items : "parent_id → id"
+    items |o..o| pending : "item_id (not enforced)"
 ```
 
 - `meta` is a small key-value table. Today it holds only the delta link.
@@ -53,6 +60,27 @@ erDiagram
 - `ctag` is OneDrive's content tag. When a delta reports an item whose `cTag`
   differs from the stored one, its content changed and must be downloaded
   again; a rename alone changes the name but not the `cTag`.
+
+## Pending uploads
+
+`pending` ([`pending.go`](../internal/state/pending.go)) remembers which files
+changed locally and still have to reach OneDrive, so a crash or a restart
+does not forget them. Nothing writes to it yet: the mount is still read-only.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Pending: MarkPending<br/>(revision 1, base cTag saved)
+    Pending --> Pending: saved again<br/>(revision + 1, wait restarts)
+    Pending --> Uploading: PendingUploads(now - delay)
+    Uploading --> [*]: ClearPending(same revision)
+    Uploading --> Pending: saved during the upload<br/>(revision differs, kept)
+```
+
+- `base_ctag` is saved only on the first change. If OneDrive has another cTag
+  when it is time to upload, both sides changed: a **conflict**.
+- `revision` stops an upload from clearing a change it did not send.
+- The table has no foreign key to `items`: if OneDrive deletes a file that has
+  unsent changes, the record of those changes must survive.
 
 ## Rebuilding a path
 
