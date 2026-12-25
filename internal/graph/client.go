@@ -73,14 +73,20 @@ func (c *Client) getURL(ctx context.Context, rawURL string, out any) error {
 		return fmt.Errorf("refusing to send credentials to %q: not under %s", rawURL, c.BaseURL)
 	}
 
-	token, err := c.Tokens.AccessToken(ctx)
-	if err != nil {
-		return fmt.Errorf("getting access token: %w", err)
-	}
-
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
 		return err
+	}
+	return c.do(req, out)
+}
+
+// do authenticates and sends req, whose URL must be under BaseURL, and
+// decodes the JSON response into out. Any status other than 2xx is returned
+// as an *APIError.
+func (c *Client) do(req *http.Request, out any) error {
+	token, err := c.Tokens.AccessToken(req.Context())
+	if err != nil {
+		return fmt.Errorf("getting access token: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
@@ -91,7 +97,7 @@ func (c *Client) getURL(ctx context.Context, rawURL string, out any) error {
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK {
+	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return readAPIError(resp)
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {

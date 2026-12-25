@@ -41,19 +41,21 @@ sequenceDiagram
     CLI->>You: Signed in as Ada Lovelace (ada@example.com)
 ```
 
-## Every request goes through `get`
+## Every JSON request goes through `do`
 
 `Me` is two lines: it calls the private `get` helper with a path and a value
-to fill. All the HTTP work lives in `get`, so future endpoints (listing
-folders, downloading files) get authentication and error handling for free.
+to fill. `get` builds the request and hands it to `do`, which authenticates,
+sends and decodes. Uploads and other changes build their own request and use
+the same `do`, so they get authentication and error handling for free.
+(`Download` is the exception: its answer is not JSON.)
 
 ```mermaid
 flowchart TD
-    start(["get(ctx, path, out)"]) --> tok["Tokens.AccessToken(ctx)"]
+    start(["do(req, out)"]) --> tok["Tokens.AccessToken(ctx)"]
     tok -->|error| errTok[/"getting access token: %w<br/>(ErrNoToken, ErrSignInRequired... stay inside)"/]
-    tok --> req["GET BaseURL + path<br/>Authorization: Bearer token"]
+    tok --> req["Send req with<br/>Authorization: Bearer token"]
     req -->|network error| errNet[/"error"/]
-    req --> status{"status 200?"}
+    req --> status{"status 2xx?"}
     status -->|no| apiErr[/"*APIError<br/>status, code, message"/]
     status -->|yes| decode["Decode JSON into out"]
     decode -->|invalid| errDecode[/"decoding response: ..."/]

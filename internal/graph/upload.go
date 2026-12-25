@@ -2,7 +2,6 @@ package graph
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -50,11 +49,6 @@ func (c *Client) upload(ctx context.Context, path string, r io.Reader, size int6
 		return DriveItem{}, fmt.Errorf("%w: %d bytes", ErrTooLarge, size)
 	}
 
-	token, err := c.Tokens.AccessToken(ctx)
-	if err != nil {
-		return DriveItem{}, fmt.Errorf("getting access token: %w", err)
-	}
-
 	// The HTTP client closes the body if it is an io.Closer, such as an
 	// *os.File. NopCloser hides that: whoever opened r closes it.
 	body := io.NopCloser(r)
@@ -67,22 +61,11 @@ func (c *Client) upload(ctx context.Context, path string, r io.Reader, size int6
 		return DriveItem{}, err
 	}
 	req.ContentLength = size
-	req.Header.Set("Authorization", "Bearer "+token)
-	req.Header.Set("Accept", "application/json")
 	req.Header.Set("Content-Type", "application/octet-stream")
 
-	resp, err := c.httpClient().Do(req)
-	if err != nil {
-		return DriveItem{}, err
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return DriveItem{}, readAPIError(resp)
-	}
 	var item DriveItem
-	if err := json.NewDecoder(resp.Body).Decode(&item); err != nil {
-		return DriveItem{}, fmt.Errorf("decoding response: %w", err)
+	if err := c.do(req, &item); err != nil {
+		return DriveItem{}, err
 	}
 	return item, nil
 }
