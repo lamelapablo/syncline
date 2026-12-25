@@ -9,6 +9,16 @@ import (
 	"net/url"
 )
 
+// Item returns the current metadata of the item with the given ID. If it does
+// not exist, the error wraps an *APIError with status 404.
+func (c *Client) Item(ctx context.Context, id string) (DriveItem, error) {
+	var item DriveItem
+	if err := c.get(ctx, itemPath(id), &item); err != nil {
+		return DriveItem{}, fmt.Errorf("reading item %s: %w", id, err)
+	}
+	return item, nil
+}
+
 // CreateFolder creates an empty folder called name in the folder with ID
 // parentID, and returns it. If the name is taken, the error wraps an
 // *APIError with status 409.

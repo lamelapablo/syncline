@@ -127,3 +127,17 @@ func TestDeleteChangedItem(t *testing.T) {
 		t.Errorf("Delete() error = %v, want *APIError with status 412", err)
 	}
 }
+
+func TestItem(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.EscapedPath() != "/me/drive/items/ABC%21123" {
+			t.Errorf("request = %s %s, want GET of the item", r.Method, r.URL.EscapedPath())
+		}
+		writeJSON(t, w, http.StatusOK, map[string]any{"id": "ABC!123", "cTag": "tag-2"})
+	})
+
+	got, err := c.Item(context.Background(), "ABC!123")
+	if err != nil || got.ID != "ABC!123" || got.CTag != "tag-2" {
+		t.Errorf("Item() = %+v, %v; want the item with its cTag", got, err)
+	}
+}
