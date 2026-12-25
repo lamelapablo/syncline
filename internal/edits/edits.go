@@ -1,0 +1,388 @@
+// Package edits keeps the files changed locally until OneDrive has them.
+//
+// The first time a file is opened for writing, it gets a working copy: a
+// private copy of its content that programs change instead of the cached
+// one. The state database records which working copies have changes to send,
+// and an Uploader sends them.
+package edits
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/lamelapablo/syncline/internal/graph"
+	"github.com/lamelapablo/syncline/internal/state"
+)
+
+// Cache holds the contents downloaded from OneDrive. *cache.Cache
+// implements it.
+type Cache interface {
+	Get(ctx context.Context, id, ctag string) (string, error)
+	Adopt(id, ctag, src string) error
+}
+
+// Config is what Open needs.
+type Config struct {
+	Dir    string // where working copies live
+	State  *state.Store
+	Cache  Cache
+	Now    func() time.Time // time.Now if nil
+	Logger *slog.Logger     // nil discards log messages
+}
+
+// tempPrefix starts the name of working copies still being made.
+const tempPrefix = ".tmp-"
+
+// recoveredPrefix starts the name of files set aside by cleanUp.
+const recoveredPrefix = "recovered-"
+
+// Edits tracks the working copies. It is safe for concurrent use.
+type Edits struct {
+	cfg Config
+
+	mu     sync.Mutex // guards copies, and changes to files in cfg.Dir
+	copies map[string]*workingCopy
+}
+
+// workingCopy is the local version of one file.
+type workingCopy struct {
+	item    state.Item // as it was when the copy was made
+	base    string     // cTag of the version the content builds on
+	writers int        // handles open for writing
+	pending bool       // has changes OneDrive does not have
+}
+
+// DefaultDir returns the folder for working copies next to the state database
+// at statePath. They are not in the cache folder because they may be the only
+// copy of the user's changes, and a cache can be deleted at any time.
+func DefaultDir(statePath string) string {
+	return filepath.Join(filepath.Dir(statePath), "edits")
+}
+
+// Open prepares cfg.Dir and picks up the changes an earlier run did not
+// upload.
+func Open(ctx context.Context, cfg Config) (*Edits, error) {
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	e := &Edits{cfg: cfg, copies: make(map[string]*workingCopy)}
+	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
+		return nil, fmt.Errorf("creating edits directory: %w", err)
+	}
+
+	pending, err := cfg.State.AllPending(ctx)
+	if err != nil {
+		return nil, err
+	}
+	keep := make(map[string]bool)
+	for _, p := range pending {
+		if _, err := os.Stat(e.path(p.ItemID)); errors.Is(err, fs.ErrNotExist) {
+			cfg.Logger.Error("a local change is gone: its file was deleted", "id", p.ItemID)
+			if _, err := cfg.State.ClearPending(ctx, p.ItemID, p.Revision); err != nil {
+				return nil, err
+			}
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		item, err := cfg.State.Item(ctx, p.ItemID)
+		if err != nil {
+			return nil, fmt.Errorf("resuming the upload of %s: %w", p.ItemID, err)
+		}
+		e.copies[p.ItemID] = &workingCopy{item: item, base: p.BaseCTag, pending: true}
+		keep[filepath.Base(e.path(p.ItemID))] = true
+	}
+	if err := e.cleanUp(keep); err != nil {
+		return nil, fmt.Errorf("cleaning up edits: %w", err)
+	}
+	return e, nil
+}
+
+// cleanUp removes half-made copies and sets aside those with no record of
+// changes. The latter are normally files that were open but never written, but
+// if the state database was lost they are the user's work, so they are kept.
+func (e *Edits) cleanUp(keep map[string]bool) error {
+	entries, err := os.ReadDir(e.cfg.Dir)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if keep[name] || !entry.Type().IsRegular() || strings.HasPrefix(name, recoveredPrefix) {
+			continue
+		}
+		path := filepath.Join(e.cfg.Dir, name)
+		if strings.HasPrefix(name, tempPrefix) {
+			if err := os.Remove(path); err != nil {
+				return err
+			}
+			continue
+		}
+		aside := filepath.Join(e.cfg.Dir, recoveredPrefix+e.cfg.Now().Format("20060102-150405")+"-"+name)
+		if err := os.Rename(path, aside); err != nil {
+			return err
+		}
+		e.cfg.Logger.Warn("found a local file with no record of what it is; it was set aside", "path", aside)
+	}
+	return nil
+}
+
+// Stat describes the item's working copy. It returns false if there is none.
+func (e *Edits) Stat(id string) (os.FileInfo, bool) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.copies[id] == nil {
+		return nil, false
+	}
+	info, err := os.Stat(e.path(id))
+	return info, err == nil
+}
+
+// OpenRead opens the item's working copy for reading. It returns nil if there
+// is none, and the cached content should be used.
+func (e *Edits) OpenRead(id string) (*os.File, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.copies[id] == nil {
+		return nil, nil
+	}
+	return os.Open(e.path(id))
+}
+
+// SetModTime changes the modification time of the item's working copy, if it
+// has one.
+func (e *Edits) SetModTime(id string, t time.Time) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.copies[id] == nil {
+		return nil
+	}
+	return os.Chtimes(e.path(id), t, t)
+}
+
+// OpenWrite opens the item's working copy for reading and writing, making it
+// from the cached content if there is none. The caller must close the handle.
+func (e *Edits) OpenWrite(ctx context.Context, id string) (*Handle, error) {
+	if h, err := e.openExisting(id); h != nil || err != nil {
+		return h, err
+	}
+
+	item, err := e.cfg.State.Item(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if item.Size > graph.MaxSimpleUpload {
+		return nil, graph.ErrTooLarge
+	}
+	// Downloading and copying can be slow, so they happen without the lock.
+	cached, err := e.cfg.Cache.Get(ctx, id, item.CTag)
+	if err != nil {
+		return nil, err
+	}
+	tmp, err := e.copyToTemp(cached, item.ModTime)
+	if err != nil {
+		return nil, fmt.Errorf("making a working copy: %w", err)
+	}
+	defer func() { _ = os.Remove(tmp) }() // already renamed if it was used
+
+	e.mu.Lock()
+	if e.copies[id] == nil { // else another program got here first: use its copy
+		if err := os.Rename(tmp, e.path(id)); err != nil {
+			e.mu.Unlock()
+			return nil, err
+		}
+		e.copies[id] = &workingCopy{item: item, base: item.CTag}
+	}
+	defer e.mu.Unlock()
+	return e.openLocked(id)
+}
+
+func (e *Edits) openExisting(id string) (*Handle, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.copies[id] == nil {
+		return nil, nil
+	}
+	return e.openLocked(id)
+}
+
+// openLocked opens an existing working copy. e.mu must be held.
+func (e *Edits) openLocked(id string) (*Handle, error) {
+	f, err := os.OpenFile(e.path(id), os.O_RDWR, 0)
+	if err != nil {
+		return nil, err
+	}
+	e.copies[id].writers++
+	return &Handle{edits: e, id: id, file: f}, nil
+}
+
+// copyToTemp copies src to a temporary file in the edits folder, dated
+// modTime, and returns its path.
+func (e *Edits) copyToTemp(src string, modTime time.Time) (_ string, err error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = in.Close() }() // only read from
+	out, err := os.CreateTemp(e.cfg.Dir, tempPrefix+"*")
+	if err != nil {
+		return "", err
+	}
+	defer func() {
+		if err != nil {
+			_ = os.Remove(out.Name()) // best effort; report the real error
+		}
+	}()
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return "", err
+	}
+	if err := out.Close(); err != nil {
+		return "", err
+	}
+	if !modTime.IsZero() {
+		if err := os.Chtimes(out.Name(), modTime, modTime); err != nil {
+			return "", err
+		}
+	}
+	return out.Name(), nil
+}
+
+// markChanged records that the item's working copy has changes to upload.
+func (e *Edits) markChanged(id string) error {
+	// Not tied to the request that wrote: once the data is on disk, the
+	// record must be too, even if the program was stopped.
+	ctx := context.Background()
+
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	wc := e.copies[id]
+	err := e.cfg.State.InTx(ctx, func(tx *state.Store) error {
+		// The item may have been deleted on OneDrive while the file was open.
+		if _, err := tx.Item(ctx, id); errors.Is(err, state.ErrNotFound) {
+			if err := tx.PutItem(ctx, wc.item); err != nil {
+				return err
+			}
+		} else if err != nil {
+			return err
+		}
+		return tx.MarkPending(ctx, id, wc.base, e.cfg.Now())
+	})
+	if err != nil {
+		return err
+	}
+	wc.pending = true
+	return nil
+}
+
+// release drops one writer, and the working copy if nothing needs it.
+func (e *Edits) release(id string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	wc := e.copies[id]
+	wc.writers--
+	if wc.writers > 0 || wc.pending {
+		return nil
+	}
+	delete(e.copies, id)
+	return os.Remove(e.path(id))
+}
+
+// path returns where the item's working copy lives. Hashing the ID makes it a
+// safe file name.
+func (e *Edits) path(id string) string {
+	sum := sha256.Sum256([]byte(id))
+	return filepath.Join(e.cfg.Dir, hex.EncodeToString(sum[:]))
+}
+
+// Handle is a working copy open for reading and writing. It is safe for
+// concurrent use.
+type Handle struct {
+	file  *os.File
+	edits *Edits
+	id    string
+
+	mu     sync.Mutex
+	marked bool // a change was recorded since the last Flush
+}
+
+// ReadAt reads into p from offset off.
+func (h *Handle) ReadAt(p []byte, off int64) (int, error) {
+	return h.file.ReadAt(p, off)
+}
+
+// Sync makes sure what was written so far is on disk.
+func (h *Handle) Sync() error {
+	return h.file.Sync()
+}
+
+// WriteAt writes p at offset off.
+func (h *Handle) WriteAt(p []byte, off int64) (int, error) {
+	if off+int64(len(p)) > graph.MaxSimpleUpload {
+		return 0, graph.ErrTooLarge
+	}
+	if err := h.beforeChange(); err != nil {
+		return 0, err
+	}
+	return h.file.WriteAt(p, off)
+}
+
+// Truncate changes the size of the file.
+func (h *Handle) Truncate(size int64) error {
+	if size > graph.MaxSimpleUpload {
+		return graph.ErrTooLarge
+	}
+	if err := h.beforeChange(); err != nil {
+		return err
+	}
+	return h.file.Truncate(size)
+}
+
+// beforeChange records the change before it is made: after a crash, a file
+// marked without need is uploaded again, but an unmarked one would be lost.
+func (h *Handle) beforeChange() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.marked {
+		return nil
+	}
+	if err := h.edits.markChanged(h.id); err != nil {
+		return err
+	}
+	h.marked = true
+	return nil
+}
+
+// Flush restarts the wait before the upload if the file changed since the
+// last Flush.
+func (h *Handle) Flush() error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if !h.marked {
+		return nil
+	}
+	if err := h.edits.markChanged(h.id); err != nil {
+		return err
+	}
+	h.marked = false
+	return nil
+}
+
+// Close flushes and closes the file.
+func (h *Handle) Close() error {
+	return errors.Join(h.Flush(), h.file.Close(), h.edits.release(h.id))
+}
