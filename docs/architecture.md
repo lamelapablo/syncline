@@ -31,6 +31,7 @@ flowchart TD
 | `internal/graph` | Authenticated requests to Microsoft Graph (`Me`, `ListChildren`, `Delta`). | Never |
 | `internal/meta` | Keeps the metadata in the state current with `/delta`. | Never |
 | `internal/cache` | Downloaded file contents, fetched once per version. | Never |
+| `internal/edits` | Files changed locally: working copies and their upload. | Never |
 | `internal/fusefs` | The FUSE filesystem: answers the kernel's requests. | Never |
 | `internal/mount` | Runs it all: refresh, mount, background refresh, unmount. | Never |
 | `internal/state` | SQLite record of the drive after the last sync: items and the delta link. | Never |

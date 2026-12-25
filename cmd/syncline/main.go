@@ -13,6 +13,7 @@ import (
 	"github.com/lamelapablo/syncline/internal/auth"
 	"github.com/lamelapablo/syncline/internal/cache"
 	"github.com/lamelapablo/syncline/internal/cli"
+	"github.com/lamelapablo/syncline/internal/edits"
 	"github.com/lamelapablo/syncline/internal/graph"
 	"github.com/lamelapablo/syncline/internal/meta"
 	"github.com/lamelapablo/syncline/internal/mount"
@@ -82,12 +83,30 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 			return err
 		}
 
+		logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+		contents := cache.New(cacheDir, client)
+		localEdits, err := edits.Open(ctx, edits.Config{
+			Dir:    edits.DefaultDir(statePath),
+			State:  store,
+			Cache:  contents,
+			Logger: logger,
+		})
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if cerr := localEdits.Close(); cerr != nil && err == nil {
+				err = fmt.Errorf("closing edits: %w", cerr)
+			}
+		}()
+
 		svc := &mount.Service{
 			Dir:       syncRoot,
 			State:     store,
 			Refresher: &meta.Refresher{Remote: client, State: store},
-			Cache:     cache.New(cacheDir, client),
-			Logger:    slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})),
+			Cache:     contents,
+			Uploader:  &edits.Uploader{Edits: localEdits, Remote: client, Delay: edits.DefaultDelay},
+			Logger:    logger,
 			OnReady:   ready,
 		}
 		return svc.Run(ctx)

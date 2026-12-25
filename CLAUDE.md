@@ -97,6 +97,7 @@ internal/graph/      Microsoft Graph API client
 internal/state/      SQLite store of the drive's metadata
 internal/meta/       keeps the state's metadata current with /delta
 internal/cache/      downloaded file contents (singleflight per version)
+internal/edits/      working copies of files changed locally, and their upload
 internal/fusefs/     the FUSE filesystem mounted on ~/OneDrive
 internal/mount/      the files-on-demand service: refresh, mount, unmount
 ```

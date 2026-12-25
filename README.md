@@ -4,8 +4,8 @@ A two-way OneDrive sync client for Linux, written in Go.
 
 > **Status:** early development. `syncline mount` shows your whole OneDrive
 > in `~/OneDrive` and downloads a file only when you open it, like OneDrive's
-> Files On-Demand on Windows. It is read-only for now: changes cannot be
-> saved back yet.
+> Files On-Demand on Windows. You can edit existing files; creating, renaming
+> and deleting are not supported yet.
 
 ## Goals
 
@@ -46,6 +46,13 @@ and therefore download, every file.
 If Syncline is killed without unmounting, the folder stays "mounted" with
 nothing behind it ("Transport endpoint is not connected"). Fix it with
 `fusermount3 -u ~/OneDrive`.
+
+Changes to existing files (up to 250 MB) are uploaded about two seconds after
+you save. Until then they are kept in `~/.local/state/syncline/edits/`: do not
+delete that folder, or `state.db` next to it, while changes are waiting. If a
+file also changed on OneDrive, both versions are kept, yours as
+`name (conflict YYYY-MM-DD).ext`. Programs that save by creating a temporary
+file and renaming it, such as LibreOffice, cannot save yet.
 
 ## Development
 
@@ -150,6 +157,7 @@ internal/graph/  Microsoft Graph API client
 internal/state/  SQLite sync state
 internal/meta/   keeps metadata current with /delta
 internal/cache/  downloaded file contents
+internal/edits/  local changes waiting to be uploaded
 internal/fusefs/ the FUSE filesystem
 internal/mount/  the files-on-demand service
 ```

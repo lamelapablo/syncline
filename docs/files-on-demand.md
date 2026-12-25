@@ -5,8 +5,8 @@ content when it is opened. `syncline mount` does the same on Linux: the whole
 drive appears in `~/OneDrive` at once, browsing never waits for the network,
 and a file is downloaded the first time a program opens it.
 
-The mount is **read-only** for now. Saving changes back to OneDrive is the
-next stage.
+Existing files can be edited, and the changes are uploaded. Creating, renaming
+and deleting are the next step.
 
 ## Why FUSE
 
@@ -37,6 +37,10 @@ flowchart TD
     mountPkg --> metaPkg["meta.Refresher<br/>/delta → state"]
     mountPkg --> fusePkg["fusefs<br/>answers the kernel"]
     mountPkg --> cachePkg["cache.Cache<br/>contents on disk"]
+    mountPkg --> editsPkg["edits<br/>local changes"]
+    fusePkg -->|"OpenWrite, OpenRead, Stat"| editsPkg
+    editsPkg -->|"pending"| statePkg
+    editsPkg -->|"Item, ReplaceFile, CreateFile"| graphPkg
     fusePkg -->|"Child, Children, Item"| statePkg[("state")]
     fusePkg -->|"Get(id, cTag)"| cachePkg
     metaPkg --> statePkg
@@ -50,6 +54,7 @@ flowchart TD
 | [`meta`](../internal/meta/refresh.go) | Applies `/delta` changes to the state database, in one transaction |
 | [`fusefs`](../internal/fusefs/fusefs.go) | The filesystem: lookup, readdir, getattr, open |
 | [`cache`](../internal/cache/cache.go) | Downloads a file's content once and keeps it |
+| [`edits`](../internal/edits/edits.go) | Keeps files changed locally until OneDrive has them |
 
 ## A `syncline mount` session
 
@@ -64,14 +69,18 @@ sequenceDiagram
     S->>S: ~/OneDrive exists and is empty?
     S->>M: Refresh
     M-->>S: metadata up to date
-    S->>K: mount ~/OneDrive (read-only)
+    S->>K: mount ~/OneDrive
     S-->>You: "mounted. Press Ctrl+C to unmount."
     loop every minute
         S->>M: Refresh
         S->>S: drop cached contents that changed or were removed
     end
+    loop every second
+        S->>S: upload local changes that are due
+    end
     You->>S: Ctrl+C
     S->>K: unmount
+    S->>S: upload what is left (30 s at most)
     S-->>You: "Unmounted."
 ```
 
@@ -97,8 +106,10 @@ Opening a file:
 ```mermaid
 flowchart TD
     open([program opens a file]) --> write{"opened for writing?"}
-    write -->|yes| erofs[/"EROFS: read-only file system"/]
-    write -->|no| cached{"this version<br/>in the cache?"}
+    write -->|yes| working["open its working copy,<br/>made from the cached content"]
+    write -->|no| changed{"has a<br/>working copy?"}
+    changed -->|yes| serveLocal["read the working copy"]
+    changed -->|no| cached{"this version<br/>in the cache?"}
     cached -->|yes| serve["open the cached file;<br/>reads go straight to it"]
     cached -->|no| inflight{"already being<br/>downloaded?"}
     inflight -->|yes| wait["wait for that download"]
@@ -119,6 +130,46 @@ Details worth noticing:
 - **Interrupted requests:** when a program is stopped mid-request, the kernel
   cancels it. That is answered with `EINTR` and not logged; real failures are
   logged and become `EIO`.
+
+## Editing files
+
+The first time a file is opened for writing it gets a **working copy** in
+`~/.local/state/syncline/edits/`. Programs change that copy, never the cached
+one, and while it exists it is what reads, size and date come from. It is not
+in `~/.cache` because it may be the only copy of your changes.
+
+```mermaid
+flowchart TD
+    write([program writes]) --> mark["MarkPending in state.db<br/>before changing the file"]
+    mark --> change["change the working copy"]
+    change --> wait["closed, and 2 s without changes"]
+    wait --> check{"version on OneDrive?"}
+    check -->|"the one we started from"| replace["ReplaceFile"]
+    check -->|"another one: conflict"| copy["CreateFile as<br/>name (conflict YYYY-MM-DD).ext"]
+    check -->|"deleted"| again["CreateFile with its old name<br/>(in the root if its folder is gone)"]
+    replace --> done["clear pending;<br/>working copy moves to the cache"]
+    copy --> done
+    again --> done
+    check -->|"no connection"| retry["stays pending;<br/>retry in 30 s"]
+    retry --> check
+```
+
+- **Marked before written.** After a crash, a file marked without need is
+  uploaded once more; a change that was never marked would be lost.
+- **Never uploaded half written.** Files open for writing are skipped.
+- **Saved during its own upload:** the revision no longer matches, so the file
+  stays pending, now based on the version just uploaded.
+- **Uploads and refreshes take turns** in one goroutine. A listing fetched
+  before an upload and applied after it would bring back the old version.
+- **Files deleted on OneDrive** keep their row in the state while they have
+  unsent changes, because the upload needs their name and folder.
+- **One Syncline at a time:** the folder is locked with `flock`. Files found
+  there with no pending record are renamed to `recovered-...`, never deleted.
+- **A small window remains:** a change made on OneDrive between the version
+  check and the upload is replaced. OneDrive's version history still has it.
+- **An interrupted record:** if Syncline is killed right after an upload and
+  before recording it, the next run sees its own upload as a conflict and
+  makes an extra copy. Nothing is lost.
 
 ## The content cache
 
@@ -163,7 +214,7 @@ would stay visible forever.
 
 ## Next stages
 
-1. **Writes:** create, edit, rename and delete through the mount.
+1. **More writes:** create, rename and delete through the mount.
 2. **Offline control:** "always keep on this device", "free up space", cache
    size limit.
 3. **Daemon:** a systemd user service that mounts at login.

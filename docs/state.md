@@ -65,7 +65,8 @@ erDiagram
 
 `pending` ([`pending.go`](../internal/state/pending.go)) remembers which files
 changed locally and still have to reach OneDrive, so a crash or a restart
-does not forget them. Nothing writes to it yet: the mount is still read-only.
+does not forget them. The [`edits`](files-on-demand.md#editing-files) package
+uses it.
 
 ```mermaid
 stateDiagram-v2
@@ -78,6 +79,8 @@ stateDiagram-v2
 
 - `base_ctag` is saved only on the first change. If OneDrive has another cTag
   when it is time to upload, both sides changed: a **conflict**.
+- If the file was saved again during its upload, `RebasePending` moves the base
+  to the version that upload created, so it is not mistaken for a conflict.
 - `revision` stops an upload from clearing a change it did not send.
 - The table has no foreign key to `items`: if OneDrive deletes a file that has
   unsent changes, the record of those changes must survive.
@@ -182,3 +185,7 @@ The connection string sets two SQLite pragmas:
 | --- | --- |
 | `journal_mode(WAL)` | Write-ahead logging: readers keep working while a write is in progress. The daemon and the CLI will both open the database. |
 | `busy_timeout(5000)` | If another connection holds the lock, wait up to 5 seconds instead of failing immediately. |
+
+`_txlock=immediate` makes every transaction take the write lock when it starts.
+A refresh reads first and writes later; without this, it would fail if the
+filesystem saved a change in between.

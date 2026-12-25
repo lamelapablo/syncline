@@ -1,7 +1,7 @@
 // Package fusefs is the FUSE filesystem that shows OneDrive in a local
 // folder. Listings and attributes come from the state database, so they
 // never wait for the network; a file's content is fetched only when the file
-// is opened. This version is read-only.
+// is opened. Existing files can be edited if FS.Edits is set.
 package fusefs
 
 import (
@@ -18,6 +18,8 @@ import (
 	"github.com/hanwen/go-fuse/v2/fs"
 	"github.com/hanwen/go-fuse/v2/fuse"
 
+	"github.com/lamelapablo/syncline/internal/edits"
+	"github.com/lamelapablo/syncline/internal/graph"
 	"github.com/lamelapablo/syncline/internal/state"
 )
 
@@ -31,6 +33,7 @@ type Contents interface {
 type FS struct {
 	State    *state.Store
 	Contents Contents
+	Edits    *edits.Edits // nil makes the mount read-only
 	Logger   *slog.Logger // nil discards log messages
 }
 
@@ -49,13 +52,17 @@ func Mount(ctx context.Context, dir string, fsys *FS) (*fuse.Server, error) {
 		return nil, err
 	}
 
+	var options []string
+	if fsys.Edits == nil {
+		options = append(options, "ro")
+	}
 	timeout := cacheTimeout
 	root := &node{fsys: fsys, id: rootID}
 	server, err := fs.Mount(dir, root, &fs.Options{
 		MountOptions: fuse.MountOptions{
 			FsName:  "syncline",
 			Name:    "syncline",
-			Options: []string{"ro"},
+			Options: options,
 		},
 		EntryTimeout:    &timeout,
 		AttrTimeout:     &timeout,
@@ -95,7 +102,7 @@ func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs
 	if err != nil {
 		return nil, n.fail("lookup", err)
 	}
-	fillAttr(it, &out.Attr)
+	n.fsys.fillAttr(it, &out.Attr)
 	child := &node{fsys: n.fsys, id: it.ID}
 	return n.NewInode(ctx, child, fs.StableAttr{Mode: fileType(it), Ino: inode(it.ID)}), fs.OK
 }
@@ -122,15 +129,29 @@ func (n *node) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.AttrOut) 
 	if err != nil {
 		return n.fail("getattr", err)
 	}
-	fillAttr(it, &out.Attr)
+	n.fsys.fillAttr(it, &out.Attr)
 	return fs.OK
 }
 
-// Open fetches the content into the cache and opens the cached copy. Reads
-// then go straight to that local file.
+// Open opens the file's working copy if it is being written or has changes
+// not uploaded yet. Otherwise it fetches the content into the cache and opens
+// the cached copy, and reads go straight to that local file.
 func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, syscall.Errno) {
 	if flags&(syscall.O_WRONLY|syscall.O_RDWR) != 0 {
-		return nil, 0, syscall.EROFS
+		h, errno := n.openWrite(ctx)
+		if errno != fs.OK {
+			return nil, 0, errno
+		}
+		return &writeHandle{n: n, h: h}, 0, fs.OK
+	}
+	if n.fsys.Edits != nil {
+		f, err := n.fsys.Edits.OpenRead(n.id)
+		if err != nil {
+			return nil, 0, n.fail("opening working copy", err)
+		}
+		if f != nil {
+			return &readHandle{f}, 0, fs.OK
+		}
 	}
 	it, err := n.fsys.State.Item(ctx, n.id)
 	if errors.Is(err, state.ErrNotFound) {
@@ -153,11 +174,14 @@ func (n *node) Open(ctx context.Context, flags uint32) (fs.FileHandle, uint32, s
 
 // fail turns err into the error number returned to the program. A request
 // the kernel interrupted (the program was stopped, or gave up waiting)
-// becomes EINTR and is not logged: nothing went wrong. Anything else is
-// logged and becomes EIO, the generic "input/output error".
+// becomes EINTR, and a file over the upload limit EFBIG ("file too large").
+// Neither is logged: nothing went wrong here. Anything else is logged and becomes EIO, the generic "input/output error".
 func (n *node) fail(op string, err error) syscall.Errno {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return syscall.EINTR
+	}
+	if errors.Is(err, graph.ErrTooLarge) {
+		return syscall.EFBIG
 	}
 	n.fsys.logger().Error("filesystem operation failed", "op", op, "id", n.id, "err", err)
 	return syscall.EIO
@@ -170,7 +194,13 @@ func (f *FS) logger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
-func fillAttr(it state.Item, out *fuse.Attr) {
+// fillAttr describes it. A working copy's size and date win over OneDrive's.
+func (f *FS) fillAttr(it state.Item, out *fuse.Attr) {
+	if f.Edits != nil {
+		if info, ok := f.Edits.Stat(it.ID); ok {
+			it.Size, it.ModTime = info.Size(), info.ModTime()
+		}
+	}
 	out.Mode = fileType(it) | 0o644
 	if it.IsFolder {
 		out.Mode = fileType(it) | 0o755

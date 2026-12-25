@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/lamelapablo/syncline/internal/graph"
@@ -47,9 +48,16 @@ const tempPrefix = ".tmp-"
 // recoveredPrefix starts the name of files set aside by cleanUp.
 const recoveredPrefix = "recovered-"
 
+// lockName is the file that is locked while the folder is in use.
+const lockName = "lock"
+
+// ErrInUse means another Syncline is using the edits folder.
+var ErrInUse = errors.New("another syncline is already running")
+
 // Edits tracks the working copies. It is safe for concurrent use.
 type Edits struct {
-	cfg Config
+	cfg  Config
+	lock *os.File
 
 	mu     sync.Mutex // guards copies, and changes to files in cfg.Dir
 	copies map[string]*workingCopy
@@ -71,8 +79,9 @@ func DefaultDir(statePath string) string {
 }
 
 // Open prepares cfg.Dir and picks up the changes an earlier run did not
-// upload.
-func Open(ctx context.Context, cfg Config) (*Edits, error) {
+// upload. The caller must call Close. If another process has cfg.Dir open,
+// the error is ErrInUse.
+func Open(ctx context.Context, cfg Config) (_ *Edits, err error) {
 	if cfg.Now == nil {
 		cfg.Now = time.Now
 	}
@@ -83,6 +92,14 @@ func Open(ctx context.Context, cfg Config) (*Edits, error) {
 	if err := os.MkdirAll(cfg.Dir, 0o700); err != nil {
 		return nil, fmt.Errorf("creating edits directory: %w", err)
 	}
+	if e.lock, err = lockDir(cfg.Dir); err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			_ = e.Close() // report the real error
+		}
+	}()
 
 	pending, err := cfg.State.AllPending(ctx)
 	if err != nil {
@@ -112,6 +129,29 @@ func Open(ctx context.Context, cfg Config) (*Edits, error) {
 	return e, nil
 }
 
+// Close lets other processes use the folder. Working copies stay on disk.
+func (e *Edits) Close() error {
+	return e.lock.Close()
+}
+
+// lockDir takes an exclusive lock on dir, held until the returned file is
+// closed. The kernel also releases it if the process dies.
+func lockDir(dir string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Join(dir, lockName), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	if err != nil {
+		_ = f.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			return nil, ErrInUse
+		}
+		return nil, fmt.Errorf("locking %s: %w", dir, err)
+	}
+	return f, nil
+}
+
 // cleanUp removes half-made copies and sets aside those with no record of
 // changes. The latter are normally files that were open but never written, but
 // if the state database was lost they are the user's work, so they are kept.
@@ -122,7 +162,7 @@ func (e *Edits) cleanUp(keep map[string]bool) error {
 	}
 	for _, entry := range entries {
 		name := entry.Name()
-		if keep[name] || !entry.Type().IsRegular() || strings.HasPrefix(name, recoveredPrefix) {
+		if keep[name] || name == lockName || !entry.Type().IsRegular() || strings.HasPrefix(name, recoveredPrefix) {
 			continue
 		}
 		path := filepath.Join(e.cfg.Dir, name)

@@ -10,15 +10,16 @@ _Last updated: 2026-12-25._
 ## Current state
 
 Roadmap stages 1 and 3 are done (stage 2, full download, was replaced by
-stage 3). `syncline mount` shows the whole OneDrive in `~/OneDrive`,
-**read-only**, and downloads a file the first time it is opened.
+stage 3), and stage 4 (writes) is in progress. `syncline mount` shows the
+whole OneDrive in `~/OneDrive`, downloads a file the first time it is opened,
+and uploads changes made to **existing** files.
 
 | Command | State |
 | --- | --- |
 | `syncline login` | Works. Device code flow, token saved with mode `0600`. |
 | `syncline whoami` | Works. |
 | `syncline ls [path]` | Works. Lists one OneDrive folder through Graph. |
-| `syncline mount` | Works, read-only. Ctrl+C unmounts. |
+| `syncline mount` | Works. Existing files can be edited (not verified on the real service yet). Ctrl+C unmounts. |
 
 ## Verified against the real account
 
@@ -41,6 +42,9 @@ files, 838 folders), not only in unit tests:
 
 **Not verified yet:**
 
+- **Editing files against the real OneDrive**: upload, conflict copy, and
+  whether `CreateFile` refuses a taken name. Covered by tests with real FUSE
+  mounts but a fake server.
 - Browsing and opening files from **Dolphin** (only the terminal was used).
 - A work or school account (its tenant may need admin consent first).
 - Running for a long time with the background refresh picking up real
@@ -49,8 +53,11 @@ files, 838 folders), not only in unit tests:
 
 ## Known limitations
 
-- **Read-only:** nothing can be created, edited, renamed or deleted through
-  the mount.
+- **Only existing files can be edited**, up to 250 MB. Nothing can be created,
+  renamed or deleted through the mount. Programs that save through a temporary
+  file and a rename, such as LibreOffice, cannot save yet.
+- Changing only a file's date is accepted but not sent to OneDrive, and after
+  an upload the date becomes OneDrive's.
 - **Shared-folder shortcuts** (`remoteItem`, folders shared with you and
   added to your OneDrive) are not shown: they are not part of the drive's
   delta.
@@ -72,11 +79,10 @@ changes reach OneDrive.
 
 Design decisions:
 
-1. **When to upload.** Proposed: about 2 seconds after the last save, because
-   editors save several times in a row.
-2. **Where writes go.** Write into a local copy in the cache, mark it as
-   "dirty" in the state database, and upload from there. The dirty mark must
-   survive a crash so the upload resumes on the next mount.
+1. **When to upload.** Two seconds after the last save, because editors save
+   several times in a row.
+2. **Where writes go.** Into a working copy in `~/.local/state/syncline/edits`,
+   marked as pending in the state database before the first write.
 3. **Conflicts.** Decided: keep both. If the file changed on OneDrive (new
    cTag) while it was being edited locally, the remote one keeps its name and
    the local one is uploaded as `name (conflict YYYY-MM-DD).ext`.
@@ -90,17 +96,14 @@ Suggested order, each with TDD and its own commit:
 
 1. ~~`graph`: simple upload, create folder, rename/move, delete.~~ Done
    (`CreateFile`, `ReplaceFile`, `CreateFolder`, `Move`, `Delete`), but tested
-   only against a fake server and not used by the mount yet. To check on the
+   only against a fake server. To check on the
    real service: what `Move` does when the name is taken.
 2. `graph`: upload sessions for files over 250 MB.
-3. ~~`state`: record of pending uploads (migration 3).~~ Done (`MarkPending`,
-   `PendingUploads`, `ClearPending`), not used by the mount yet. When it is,
-   `meta` and `mount.refresh` must stop overwriting or dropping the local
-   content of pending files.
-4. `fusefs`: `Create`, `Write`, `Flush`, `Setattr` (truncate), `Rename`,
-   `Unlink`, `Rmdir`, `Mkdir`; remove the read-only option.
-5. An uploader goroutine in `mount` that drains pending uploads, with
-   conflict detection by cTag.
+3. ~~`state`: record of pending uploads (migration 3).~~ Done.
+4. ~~Edit existing files: `edits` (working copies, upload, conflicts), `fusefs`
+   and `mount`.~~ Done. Next: try it on a test file on the real OneDrive.
+5. `fusefs`: `Create`, `Rename`, `Unlink`, `Rmdir`, `Mkdir`. New files need a
+   local ID until OneDrive gives them one.
 6. Real test from Dolphin and LibreOffice (which saves through a temporary
    file and a rename).
 

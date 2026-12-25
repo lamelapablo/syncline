@@ -265,7 +265,7 @@ multi-gigabyte file never has to fit in memory.
 
 Both functions ([`upload.go`](../internal/graph/upload.go)) send the whole
 content in one `PUT` and return the item Graph answers with, including its
-new cTag. Nothing calls them yet: the mount is still read-only.
+new cTag. The [`edits`](files-on-demand.md#editing-files) package calls them.
 
 ```mermaid
 flowchart TD
@@ -289,10 +289,12 @@ flowchart TD
 ## Changing items (`items.go`)
 
 These functions ([`items.go`](../internal/graph/items.go)) change the drive
-without sending file contents. Like the uploads, nothing calls them yet.
+without sending file contents. Only `Item` is used so far, to detect conflicts
+before an upload.
 
 | Function | Request | Notes |
 | --- | --- | --- |
+| `Item` | `GET /items/{id}` | Current metadata of one item. |
 | `CreateFolder` | `POST /items/{parent}/children` | Fails with 409 if the name is taken. |
 | `Move` | `PATCH /items/{id}` | Renames and moves in one request. Microsoft does not document what happens if the name is taken. |
 | `Delete` | `DELETE /items/{id}` | Goes to the recycle bin. With a cTag, sends `If-Match`, so a file that changed on OneDrive is kept (412). |

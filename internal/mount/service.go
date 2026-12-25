@@ -1,6 +1,6 @@
 // Package mount runs Syncline's files-on-demand service: it brings the
 // metadata up to date, mounts the filesystem, keeps refreshing in the
-// background and unmounts when told to stop.
+// background, uploads local changes and unmounts when told to stop.
 package mount
 
 import (
@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lamelapablo/syncline/internal/cache"
+	"github.com/lamelapablo/syncline/internal/edits"
 	"github.com/lamelapablo/syncline/internal/fusefs"
 	"github.com/lamelapablo/syncline/internal/meta"
 	"github.com/lamelapablo/syncline/internal/state"
@@ -26,6 +27,15 @@ var ErrFolderNotEmpty = errors.New("folder is not empty")
 // DefaultInterval is how often the metadata is refreshed while mounted.
 const DefaultInterval = time.Minute
 
+// DefaultPushInterval is how often Syncline looks for local changes to upload.
+const DefaultPushInterval = time.Second
+
+// DefaultRetryInterval is how long it waits after an upload failed.
+const DefaultRetryInterval = 30 * time.Second
+
+// lastPushTimeout limits how long stopping can take because of uploads.
+const lastPushTimeout = 30 * time.Second
+
 // Service mounts OneDrive on Dir and keeps it current.
 type Service struct {
 	Dir       string
@@ -33,8 +43,13 @@ type Service struct {
 	Refresher *meta.Refresher
 	Cache     *cache.Cache
 	Interval  time.Duration // DefaultInterval if zero
-	Logger    *slog.Logger  // nil discards log messages
-	OnReady   func()        // called once the filesystem is mounted
+
+	Uploader      *edits.Uploader // sends local changes; nil makes the mount read-only
+	PushInterval  time.Duration   // DefaultPushInterval if zero
+	RetryInterval time.Duration   // DefaultRetryInterval if zero
+
+	Logger  *slog.Logger // nil discards log messages
+	OnReady func()       // called once the filesystem is mounted
 }
 
 // Run mounts the filesystem and serves it until ctx is canceled, then
@@ -55,7 +70,11 @@ func (s *Service) Run(ctx context.Context) error {
 		s.logger().Warn("could not refresh the drive; showing the last known state", "err", err)
 	}
 
-	server, err := fusefs.Mount(ctx, s.Dir, &fusefs.FS{State: s.State, Contents: s.Cache, Logger: s.Logger})
+	fsys := &fusefs.FS{State: s.State, Contents: s.Cache, Logger: s.Logger}
+	if s.Uploader != nil {
+		fsys.Edits = s.Uploader.Edits
+	}
+	server, err := fusefs.Mount(ctx, s.Dir, fsys)
 	if err != nil {
 		return err
 	}
@@ -70,12 +89,14 @@ func (s *Service) Run(ctx context.Context) error {
 		close(unmounted)
 	}()
 
-	interval := s.Interval
-	if interval <= 0 {
-		interval = DefaultInterval
-	}
-	ticker := time.NewTicker(interval)
+	ticker := time.NewTicker(orDefault(s.Interval, DefaultInterval))
 	defer ticker.Stop()
+	pushInterval := orDefault(s.PushInterval, DefaultPushInterval)
+	pushTimer := time.NewTimer(pushInterval)
+	defer pushTimer.Stop()
+
+	// Refreshes and uploads take turns in this one goroutine, because
+	// edits.Uploader must not run during a refresh.
 
 	for {
 		select {
@@ -84,6 +105,7 @@ func (s *Service) Run(ctx context.Context) error {
 				return fmt.Errorf("unmounting %s: %w", s.Dir, err)
 			}
 			<-unmounted
+			s.lastPush(ctx)
 			return nil
 		case <-unmounted:
 			return errors.New("the filesystem was unmounted from outside")
@@ -91,8 +113,48 @@ func (s *Service) Run(ctx context.Context) error {
 			if err := s.refresh(ctx); err != nil && ctx.Err() == nil {
 				s.logger().Warn("could not refresh the drive", "err", err)
 			}
+		case <-pushTimer.C:
+			next := pushInterval
+			if err := s.push(ctx); err != nil && ctx.Err() == nil {
+				next = orDefault(s.RetryInterval, DefaultRetryInterval)
+				s.logger().Warn("could not upload local changes; will try again", "in", next, "err", err)
+			}
+			pushTimer.Reset(next)
 		}
 	}
+}
+
+// push uploads the local changes that are due.
+func (s *Service) push(ctx context.Context) error {
+	if s.Uploader == nil {
+		return nil
+	}
+	return s.Uploader.Push(ctx)
+}
+
+// lastPush uploads what is left after unmounting, without waiting for the
+// usual delay: nothing can change any more. What fails is kept and uploaded
+// the next time.
+func (s *Service) lastPush(ctx context.Context) {
+	if s.Uploader == nil {
+		return
+	}
+	// ctx is already canceled: that is why we are stopping.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lastPushTimeout)
+	defer cancel()
+
+	now := *s.Uploader
+	now.Delay = 0
+	if err := now.Push(ctx); err != nil {
+		s.logger().Warn("some local changes were not uploaded; they are saved and will be uploaded next time", "err", err)
+	}
+}
+
+func orDefault(d, def time.Duration) time.Duration {
+	if d <= 0 {
+		return def
+	}
+	return d
 }
 
 // refresh applies OneDrive's changes to the metadata and drops cached

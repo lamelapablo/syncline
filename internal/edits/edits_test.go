@@ -128,7 +128,18 @@ func (f *fixture) open(t *testing.T, dir string) *Edits {
 	if err != nil {
 		t.Fatalf("Open() error = %v", err)
 	}
+	t.Cleanup(func() { _ = e.Close() }) // closing twice is harmless
 	return e
+}
+
+// reopen starts over with the same folder, as a new run of Syncline would.
+func (f *fixture) reopen(t *testing.T) {
+	t.Helper()
+	if err := f.edits.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.edits = f.open(t, f.edits.cfg.Dir)
+	f.up.Edits = f.edits
 }
 
 func (f *fixture) openWrite(t *testing.T, id string) *Handle {
@@ -404,12 +415,11 @@ func TestReopenResumesAndCleansUp(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f.edits = f.open(t, dir) // as after a crash
-	f.up.Edits = f.edits
+	f.reopen(t)
 
 	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 {
-		t.Errorf("edits folder = %v, %v; want only the pending file", entries, err)
+	if err != nil || len(entries) != 2 {
+		t.Errorf("edits folder = %v, %v; want only the lock and the pending file", entries, err)
 	}
 	f.push(t)
 	if got := f.drive.contents["notes"]; got != "mine" {
@@ -463,8 +473,8 @@ func TestReopenWithoutRecordKeepsTheFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	f.edits = f.open(t, f.edits.cfg.Dir)
-	f.edits = f.open(t, f.edits.cfg.Dir) // and it stays on later runs
+	f.reopen(t)
+	f.reopen(t) // and it stays on later runs
 
 	found, err := filepath.Glob(filepath.Join(f.edits.cfg.Dir, recoveredPrefix+"*"))
 	if err != nil || len(found) != 1 {
@@ -472,5 +482,14 @@ func TestReopenWithoutRecordKeepsTheFile(t *testing.T) {
 	}
 	if data, _ := os.ReadFile(found[0]); string(data) != "mine" {
 		t.Errorf("recovered content = %q, want %q", data, "mine")
+	}
+}
+
+func TestOpenTwiceIsRefused(t *testing.T) {
+	f := newFixture(t)
+	// A second Syncline would take the first one's files for leftovers.
+	_, err := Open(ctx, f.edits.cfg)
+	if !errors.Is(err, ErrInUse) {
+		t.Errorf("Open() error = %v, want %v", err, ErrInUse)
 	}
 }

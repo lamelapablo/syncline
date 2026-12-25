@@ -24,6 +24,15 @@ type fakeRemote struct {
 	result   graph.DeltaResult
 	err      error
 	contents map[string]string
+
+	uploads   int
+	uploadErr error
+}
+
+func (f *fakeRemote) failUploads(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.uploadErr = err
 }
 
 func (f *fakeRemote) Delta(ctx context.Context, link string) (graph.DeltaResult, error) {
