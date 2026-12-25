@@ -19,7 +19,7 @@ and uploads changes made to **existing** files.
 | `syncline login` | Works. Device code flow, token saved with mode `0600`. |
 | `syncline whoami` | Works. |
 | `syncline ls [path]` | Works. Lists one OneDrive folder through Graph. |
-| `syncline mount` | Works. Existing files can be edited (not verified on the real service yet). Ctrl+C unmounts. |
+| `syncline mount` | Works. Existing files can be edited. Ctrl+C unmounts. |
 
 ## Verified against the real account
 
@@ -39,13 +39,15 @@ files, 838 folders), not only in unit tests:
   (0.005 s), and "Read-only file system" on writes. Windows programs such as
   `powershell.exe` cannot start while the current directory is inside the
   mount ("Invalid argument").
+- Editing (2026-12-25, WSL2): a text file created on Windows showed up in the
+  mount and in Dolphin; it was edited on Linux and the change reached the
+  OneDrive folder on Windows.
 
 **Not verified yet:**
 
-- **Editing files against the real OneDrive**: upload, conflict copy, and
-  whether `CreateFile` refuses a taken name. Covered by tests with real FUSE
-  mounts but a fake server.
-- Browsing and opening files from **Dolphin** (only the terminal was used).
+- **Conflict copies on the real OneDrive**, and whether `CreateFile` refuses a
+  taken name. Covered by tests with real FUSE mounts but a fake server.
+- Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
 - Running for a long time with the background refresh picking up real
   changes made on the web (covered by tests with a fake server only).
@@ -103,7 +105,7 @@ Suggested order, each with TDD and its own commit:
 2. `graph`: upload sessions for files over 250 MB.
 3. ~~`state`: record of pending uploads (migration 3).~~ Done.
 4. ~~Edit existing files: `edits` (working copies, upload, conflicts), `fusefs`
-   and `mount`.~~ Done. Next: try it on a test file on the real OneDrive.
+   and `mount`.~~ Done.
 5. `fusefs`: `Create`, `Rename`, `Unlink`, `Rmdir`, `Mkdir`. New files need a
    local ID until OneDrive gives them one.
 6. Real test from Dolphin and LibreOffice (which saves through a temporary
