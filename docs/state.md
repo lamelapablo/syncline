@@ -81,6 +81,8 @@ stateDiagram-v2
   when it is time to upload, both sides changed: a **conflict**.
 - If the file was saved again during its upload, `RebasePending` moves the base
   to the version that upload created, so it is not mistaken for a conflict.
+- A new file starts under a temporary ID. `MovePending` hands its record over if
+  it changed again during its first upload.
 - `revision` stops an upload from clearing a change it did not send.
 - The table has no foreign key to `items`: if OneDrive deletes a file that has
   unsent changes, the record of those changes must survive.

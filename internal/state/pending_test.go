@@ -159,3 +159,16 @@ func TestInTxLocksBeforeReading(t *testing.T) {
 		t.Errorf("MarkPending() error = %v", err)
 	}
 }
+
+func TestMovePending(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTestStore(t)
+	markPending(t, s, "local", "", t0)
+	if err := s.MovePending(ctx, "local", "remote", "tag-1"); err != nil {
+		t.Fatalf("MovePending() error = %v", err)
+	}
+	got, err := s.AllPending(ctx)
+	if err != nil || len(got) != 1 || got[0].ItemID != "remote" || got[0].BaseCTag != "tag-1" || got[0].Revision != 1 {
+		t.Errorf("AllPending() = %+v, %v; want it under the new ID", got, err)
+	}
+}

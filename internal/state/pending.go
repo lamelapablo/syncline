@@ -104,3 +104,24 @@ func (s *Store) ClearPending(ctx context.Context, id string, revision int64) (bo
 	}
 	return n > 0, nil
 }
+
+// MovePending hands the local change of the file id over to newID, building on
+// baseCTag. It is for a new file that changed again during its first upload,
+// when OneDrive gave it its real ID.
+func (s *Store) MovePending(ctx context.Context, id, newID, baseCTag string) error {
+	_, err := s.q.ExecContext(ctx,
+		`UPDATE pending SET item_id = ?, base_ctag = ? WHERE item_id = ?`, newID, baseCTag, id)
+	if err != nil {
+		return fmt.Errorf("moving pending %s: %w", id, err)
+	}
+	return nil
+}
+
+// DropPending forgets the local change of a file that was deleted, whatever
+// its revision.
+func (s *Store) DropPending(ctx context.Context, id string) error {
+	if _, err := s.q.ExecContext(ctx, `DELETE FROM pending WHERE item_id = ?`, id); err != nil {
+		return fmt.Errorf("dropping pending %s: %w", id, err)
+	}
+	return nil
+}
