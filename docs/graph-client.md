@@ -258,3 +258,28 @@ header.
 
 `io.Copy` streams the body into the writer in small chunks, so even a
 multi-gigabyte file never has to fit in memory.
+
+## Uploading a file (`CreateFile`, `ReplaceFile`)
+
+Both functions ([`upload.go`](../internal/graph/upload.go)) send the whole
+content in one `PUT` and return the item Graph answers with, including its
+new cTag. Nothing calls them yet: the mount is still read-only.
+
+```mermaid
+flowchart TD
+    create["CreateFile(parentID, name)"] -->|"PUT /items/{parent}:/{name}:/content<br/>conflictBehavior=fail"| upload
+    replace["ReplaceFile(id)"] -->|"PUT /items/{id}/content"| upload
+    upload["upload"] --> size{"over 250 MB?"}
+    size -->|yes| tooLarge["ErrTooLarge<br/>(no request sent)"]
+    size -->|no| status{"HTTP status"}
+    status -->|"200 or 201"| item["DriveItem"]
+    status -->|other| apiErr["*APIError<br/>(409: name taken)"]
+```
+
+- `CreateFile` never overwrites a file with the same name; Graph would by
+  default.
+- `ReplaceFile` does **not** detect conflicts. Its caller has to compare
+  cTags first.
+- The caller passes the size because an `io.Reader` does not know it, and
+  keeps ownership of the reader: `io.NopCloser` stops the HTTP client from
+  closing it.
