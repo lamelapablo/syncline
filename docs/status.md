@@ -33,6 +33,11 @@ files, 838 folders), not only in unit tests:
   "Read-only file system"; Ctrl+C unmounts cleanly and leaves `~/OneDrive`
   empty.
 - Schema migration of an existing `state.db` from version 1 to 2.
+- CachyOS under **WSL2** (2026-12-25): tests, sign-in, `mount`, listing the
+  root, first open (1.8 s for a 1 MB PDF) and second open from the cache
+  (0.005 s), and "Read-only file system" on writes. Windows programs such as
+  `powershell.exe` cannot start while the current directory is inside the
+  mount ("Invalid argument").
 
 **Not verified yet:**
 
