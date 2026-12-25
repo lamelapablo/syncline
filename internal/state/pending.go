@@ -42,9 +42,19 @@ func (s *Store) MarkPending(ctx context.Context, id, baseCTag string, at time.Ti
 // was made at cutoff or earlier, oldest first. A cutoff slightly in the past
 // leaves out files that are still being saved.
 func (s *Store) PendingUploads(ctx context.Context, cutoff time.Time) ([]Pending, error) {
+	return s.queryPending(ctx, `WHERE changed_ns <= ?`, toNanos(cutoff))
+}
+
+// AllPending returns every file waiting to be uploaded, oldest first.
+func (s *Store) AllPending(ctx context.Context) ([]Pending, error) {
+	return s.queryPending(ctx, ``)
+}
+
+// queryPending returns the pending files that match the WHERE clause where.
+func (s *Store) queryPending(ctx context.Context, where string, args ...any) ([]Pending, error) {
 	rows, err := s.q.QueryContext(ctx,
-		`SELECT item_id, base_ctag, revision, changed_ns FROM pending
-		 WHERE changed_ns <= ? ORDER BY changed_ns, item_id`, toNanos(cutoff))
+		`SELECT item_id, base_ctag, revision, changed_ns FROM pending `+where+
+			` ORDER BY changed_ns, item_id`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("listing pending uploads: %w", err)
 	}
@@ -66,6 +76,18 @@ func (s *Store) PendingUploads(ctx context.Context, cutoff time.Time) ([]Pending
 		return nil, fmt.Errorf("listing pending uploads: %w", err)
 	}
 	return pending, nil
+}
+
+// RebasePending changes the version the local change builds on. It is for a
+// file that changed again during its upload: what is left to send now builds
+// on the version that upload created.
+func (s *Store) RebasePending(ctx context.Context, id, baseCTag string) error {
+	_, err := s.q.ExecContext(ctx,
+		`UPDATE pending SET base_ctag = ? WHERE item_id = ?`, baseCTag, id)
+	if err != nil {
+		return fmt.Errorf("rebasing pending %s: %w", id, err)
+	}
+	return nil
 }
 
 // ClearPending records that the given revision of the file was uploaded. It

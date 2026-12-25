@@ -121,3 +121,41 @@ func TestPendingSurvivesReopenAndItemDeletion(t *testing.T) {
 		t.Errorf("PendingUploads() after reopening = %+v, want the local change", got)
 	}
 }
+
+func TestRebasePending(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTestStore(t)
+	markPending(t, s, "a", "tag-1", t0)
+
+	if err := s.RebasePending(ctx, "a", "tag-2"); err != nil {
+		t.Fatalf("RebasePending() error = %v", err)
+	}
+	got, err := s.AllPending(ctx)
+	if err != nil || len(got) != 1 || got[0].BaseCTag != "tag-2" || got[0].Revision != 1 {
+		t.Errorf("AllPending() = %+v, %v; want base tag-2 and the same revision", got, err)
+	}
+}
+
+func TestInTxLocksBeforeReading(t *testing.T) {
+	ctx := context.Background()
+	s, _ := openTestStore(t)
+	putTree(t, s)
+
+	// A refresh reads and then writes in one transaction. A change saved by
+	// the filesystem in between must wait, not make the refresh fail.
+	marked := make(chan error, 1)
+	err := s.InTx(ctx, func(tx *Store) error {
+		if _, err := tx.Item(ctx, "notes"); err != nil {
+			return err
+		}
+		go func() { marked <- s.MarkPending(ctx, "notes", "c2", t0) }()
+		time.Sleep(50 * time.Millisecond)
+		return tx.PutItem(ctx, Item{ID: "new", ParentID: "root", Name: "new"})
+	})
+	if err != nil {
+		t.Errorf("InTx() error = %v, want the write to succeed", err)
+	}
+	if err := <-marked; err != nil {
+		t.Errorf("MarkPending() error = %v", err)
+	}
+}

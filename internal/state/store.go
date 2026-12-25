@@ -101,9 +101,11 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	}
 
 	// WAL lets readers work while a writer is busy; busy_timeout makes a
-	// connection wait for a lock instead of failing at once.
+	// connection wait for a lock instead of failing at once. Transactions take
+	// the write lock when they start (_txlock): one that reads first and
+	// writes later would fail if another connection wrote in between.
 	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() +
-		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)"
+		"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, fmt.Errorf("opening state database: %w", err)
