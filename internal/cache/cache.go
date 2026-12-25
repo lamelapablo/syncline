@@ -106,6 +106,21 @@ func (c *Cache) Remove(id string) error {
 	return os.RemoveAll(c.itemDir(id))
 }
 
+// Adopt moves the file at src into the cache as the content of the item's
+// version ctag, replacing older versions. It saves downloading what was just
+// uploaded. src must be on the same filesystem as the cache.
+func (c *Cache) Adopt(id, ctag, src string) error {
+	path := c.contentPath(id, ctag)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.Rename(src, path); err != nil {
+		return err
+	}
+	return removeOthers(dir, filepath.Base(path))
+}
+
 // fetch downloads the item to a temporary file and renames it to path, then
 // removes the item's other versions.
 func (c *Cache) fetch(ctx context.Context, id, path string) (err error) {

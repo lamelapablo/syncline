@@ -214,3 +214,37 @@ func assertNoTempFiles(t *testing.T, dir string) {
 		return nil
 	})
 }
+
+func TestAdopt(t *testing.T) {
+	remote := &fakeRemote{contents: map[string]string{"a": "old"}}
+	c := newTestCache(t, remote)
+	ctx := context.Background()
+	if _, err := c.Get(ctx, "a", "v1"); err != nil {
+		t.Fatal(err)
+	}
+	src := filepath.Join(t.TempDir(), "local")
+	if err := os.WriteFile(src, []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := c.Adopt("a", "v2", src); err != nil {
+		t.Fatalf("Adopt() error = %v", err)
+	}
+
+	path, err := c.Get(ctx, "a", "v2")
+	if err != nil {
+		t.Fatalf("Get() error = %v", err)
+	}
+	if got := readFile(t, path); got != "new" {
+		t.Errorf("content = %q, want the adopted one", got)
+	}
+	if n := remote.calls.Load(); n != 1 {
+		t.Errorf("downloads = %d, want only the first version's", n)
+	}
+	if c.Has("a", "v1") {
+		t.Error("the old version is still cached")
+	}
+	if _, err := os.Stat(src); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("source still exists (%v), want it moved", err)
+	}
+}
