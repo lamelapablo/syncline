@@ -26,11 +26,19 @@ type Refresher struct {
 	State  *state.Store
 }
 
-// Result says what a refresh changed, so callers can drop cached contents.
+// Result says what a refresh changed, so callers can drop cached contents and
+// update what is on screen.
 type Result struct {
 	Changed []string // files whose content changed (new cTag)
 	Removed []string // items that no longer exist, including folder contents
+	Folders []string // folders in which something visible changed
 	Skipped int      // items ignored because of unsafe names
+}
+
+func (r *Result) folderChanged(id string) {
+	if !slices.Contains(r.Folders, id) {
+		r.Folders = append(r.Folders, id)
+	}
 }
 
 // Refresh fetches the changes since the last refresh and applies them, all
@@ -75,6 +83,9 @@ func (r *Refresher) Refresh(ctx context.Context) (Result, error) {
 		if err := restore(ctx, tx, local, &res); err != nil {
 			return err
 		}
+		if err := dropMissing(ctx, tx, &res.Folders); err != nil {
+			return err
+		}
 		return tx.SetDeltaLink(ctx, changes.DeltaLink)
 	})
 	if err != nil {
@@ -94,31 +105,63 @@ func apply(ctx context.Context, tx *state.Store, item graph.DriveItem, res *Resu
 		return nil
 	}
 
-	date := item.LastModified
+	now := state.Item{
+		ID:       item.ID,
+		ParentID: item.ParentReference.ID,
+		Name:     item.Name,
+		IsFolder: item.IsFolder(),
+		Size:     item.Size,
+		ModTime:  item.LastModified,
+		CTag:     item.CTag,
+	}
 	known, err := tx.Item(ctx, item.ID)
 	switch {
 	case err == nil:
 		if !item.IsFolder() && known.CTag != item.CTag {
 			res.Changed = append(res.Changed, item.ID)
 		}
-		if known.CTag == item.CTag && graph.SameDate(known.ModTime, date) {
+		if known.CTag == item.CTag && graph.SameDate(known.ModTime, now.ModTime) {
 			// Keep the precise date of a file saved here: programs take any
 			// difference for a change.
-			date = known.ModTime
+			now.ModTime = known.ModTime
 		}
-	case !errors.Is(err, state.ErrNotFound):
+		if looksDifferent(known, now) {
+			res.folderChanged(known.ParentID)
+			res.folderChanged(now.ParentID)
+		}
+	case errors.Is(err, state.ErrNotFound):
+		res.folderChanged(now.ParentID)
+	default:
 		return err
 	}
+	return tx.PutItem(ctx, now)
+}
 
-	return tx.PutItem(ctx, state.Item{
-		ID:       item.ID,
-		ParentID: item.ParentReference.ID,
-		Name:     item.Name,
-		IsFolder: item.IsFolder(),
-		Size:     item.Size,
-		ModTime:  date,
-		CTag:     item.CTag,
-	})
+// looksDifferent reports whether a listing of the item's folder changes when
+// a becomes b. A folder's size and cTag change with anything inside it, but
+// are not shown.
+func looksDifferent(a, b state.Item) bool {
+	if a.ParentID != b.ParentID || a.Name != b.Name || !a.ModTime.Equal(b.ModTime) {
+		return true
+	}
+	return !b.IsFolder && (a.Size != b.Size || a.CTag != b.CTag)
+}
+
+// dropMissing removes the IDs of items that no longer exist.
+func dropMissing(ctx context.Context, tx *state.Store, ids *[]string) error {
+	var existing []string
+	for _, id := range *ids {
+		_, err := tx.Item(ctx, id)
+		if errors.Is(err, state.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		existing = append(existing, id)
+	}
+	*ids = existing
+	return nil
 }
 
 // pendingItems returns the items with local changes not uploaded yet.
@@ -162,26 +205,24 @@ func restore(ctx context.Context, tx *state.Store, items []state.Item, res *Resu
 
 // remove deletes an item and everything inside it, recording every ID.
 func remove(ctx context.Context, tx *state.Store, id string, res *Result) error {
+	item, err := tx.Item(ctx, id)
+	if errors.Is(err, state.ErrNotFound) {
+		return nil // never stored: nothing to do
+	}
+	if err != nil {
+		return err
+	}
 	ids, err := subtree(ctx, tx, id)
 	if err != nil {
 		return err
 	}
-	if len(ids) == 0 {
-		return nil // never stored: nothing to do
-	}
+	res.folderChanged(item.ParentID)
 	res.Removed = append(res.Removed, ids...)
 	return tx.DeleteItem(ctx, id)
 }
 
-// subtree returns id and the IDs of everything below it, or nothing if id
-// is not stored.
+// subtree returns id and the IDs of everything below it.
 func subtree(ctx context.Context, tx *state.Store, id string) ([]string, error) {
-	if _, err := tx.Item(ctx, id); errors.Is(err, state.ErrNotFound) {
-		return nil, nil
-	} else if err != nil {
-		return nil, err
-	}
-
 	ids := []string{id}
 	for i := 0; i < len(ids); i++ { // ids grows as children are found
 		children, err := tx.Children(ctx, ids[i])
@@ -206,6 +247,14 @@ func sweep(ctx context.Context, tx *state.Store, seen map[string]bool, res *Resu
 			continue
 		}
 		res.Removed = append(res.Removed, id)
+		item, err := tx.Item(ctx, id)
+		if errors.Is(err, state.ErrNotFound) {
+			continue // deleted with its folder
+		}
+		if err != nil {
+			return err
+		}
+		res.folderChanged(item.ParentID)
 		if err := tx.DeleteItem(ctx, id); err != nil {
 			return err
 		}

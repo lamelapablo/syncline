@@ -11,8 +11,10 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -51,8 +53,19 @@ type Service struct {
 	PushInterval  time.Duration   // DefaultPushInterval if zero
 	RetryInterval time.Duration   // DefaultRetryInterval if zero
 
+	Notifier Notifier // told about changes from OneDrive; may be nil
+
 	Logger  *slog.Logger // nil discards log messages
 	OnReady func()       // called once the filesystem is mounted
+
+	mounted      atomic.Bool
+	notifyFailed sync.Once // logs only the first failure
+}
+
+// Notifier tells the desktop that a folder has to be read again.
+// *desktop.KDE implements it.
+type Notifier interface {
+	FolderChanged(ctx context.Context, path string) error
 }
 
 // Run mounts the filesystem and serves it until ctx is canceled, then
@@ -76,11 +89,14 @@ func (s *Service) Run(ctx context.Context) error {
 	fsys := &fusefs.FS{State: s.State, Contents: s.Cache, Logger: s.Logger}
 	if s.Uploader != nil {
 		fsys.Edits = s.Uploader.Edits
+		s.Uploader.FolderChanged = s.folderChanged
 	}
 	server, err := fusefs.Mount(ctx, s.Dir, fsys)
 	if err != nil {
 		return err
 	}
+	s.mounted.Store(true)
+	defer s.mounted.Store(false)
 	if s.OnReady != nil {
 		s.OnReady()
 	}
@@ -218,10 +234,35 @@ func (s *Service) refresh(ctx context.Context) error {
 			s.logger().Warn("could not drop cached content", "id", id, "err", err)
 		}
 	}
+	for _, id := range res.Folders {
+		s.folderChanged(ctx, id)
+	}
 	if res.Skipped > 0 {
 		s.logger().Warn("ignored items with unsafe names", "count", res.Skipped)
 	}
 	return nil
+}
+
+// notifyTimeout limits how long a desktop that does not answer can hold us up.
+const notifyTimeout = 5 * time.Second
+
+// folderChanged tells the desktop that the folder with the given ID changed.
+// Failing is not serious: the user can reload it by hand.
+func (s *Service) folderChanged(ctx context.Context, id string) {
+	if s.Notifier == nil || !s.mounted.Load() {
+		return
+	}
+	path, err := s.State.Path(ctx, id)
+	if err == nil {
+		ctx, cancel := context.WithTimeout(ctx, notifyTimeout)
+		defer cancel()
+		err = s.Notifier.FolderChanged(ctx, filepath.Join(s.Dir, filepath.FromSlash(path)))
+	}
+	if err != nil && ctx.Err() == nil {
+		s.notifyFailed.Do(func() {
+			s.logger().Warn("could not tell the desktop about a change; open folders need a manual reload", "err", err)
+		})
+	}
 }
 
 // prepareDir creates the mount point if needed and checks it is empty. If a

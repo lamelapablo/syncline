@@ -267,6 +267,33 @@ afterwards it **sweeps** away every stored item the listing did not mention
 ("mark and sweep"). Without that, files deleted while the link was stale
 would stay visible forever.
 
+## Showing remote changes in Dolphin
+
+The kernel tells file managers what local programs change, but a change from
+OneDrive only alters Syncline's database. So Syncline says it over D-Bus:
+
+```mermaid
+sequenceDiagram
+    participant O as OneDrive
+    participant S as Syncline
+    participant K as D-Bus (user)
+    participant D as Dolphin
+
+    S->>O: /delta, every minute
+    O-->>S: from-windows.txt is new in testing/
+    S->>S: save it in state.db
+    S->>K: KDirNotify.FilesAdded("file:///home/you/OneDrive/testing")
+    K->>D: signal
+    D->>S: list testing/ again
+```
+
+- **Only visible changes count** (`Result.Folders`). `/delta` also returns
+  what Syncline itself uploaded, and that is on screen already.
+- **Conflict copies** are announced after their upload, because no program here
+  created them.
+- **`busctl`**, part of systemd, sends the signal, so no D-Bus library is needed
+  yet. Without KDE nobody listens, and nothing happens.
+
 ## Things to know
 
 - `~/OneDrive` must be empty before mounting; Syncline refuses otherwise,

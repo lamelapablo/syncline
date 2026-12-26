@@ -320,3 +320,57 @@ func TestRefreshKeepsPreciseDates(t *testing.T) {
 		})
 	}
 }
+
+func TestRefreshReportsChangedFolders(t *testing.T) {
+	later := file("notes", "root", "notes.txt", "n1", 8)
+	later.LastModified = mtime.Add(time.Hour)
+	tests := []struct {
+		name  string
+		items []graph.DriveItem
+		want  []string
+	}{
+		{"nothing visible, such as our own upload", []graph.DriveItem{root(), folder("docs", "root", "Docs"), file("notes", "root", "notes.txt", "n1", 8)}, nil},
+		{"new file", []graph.DriveItem{file("new", "docs", "new.txt", "x1", 1)}, []string{"docs"}},
+		{"new version", []graph.DriveItem{file("report", "docs", "report.pdf", "r2", 9)}, []string{"docs"}},
+		{"another date", []graph.DriveItem{later}, []string{"root"}},
+		{"renamed", []graph.DriveItem{file("notes", "root", "other.txt", "n1", 8)}, []string{"root"}},
+		{"moved", []graph.DriveItem{file("notes", "docs", "notes.txt", "n1", 8)}, []string{"docs", "root"}},
+		{"deleted", []graph.DriveItem{deleted("report")}, []string{"docs"}},
+		{"deleted folder", []graph.DriveItem{deleted("report"), deleted("docs")}, []string{"root"}},
+		{"two in one folder", []graph.DriveItem{deleted("report"), file("new", "docs", "new.txt", "x1", 1)}, []string{"docs"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r, _ := newTestRefresher(t, &fakeRemote{results: []graph.DeltaResult{
+				initial(), {Items: tt.items, DeltaLink: "link-2"},
+			}})
+			if _, err := r.Refresh(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			res, err := r.Refresh(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			slices.Sort(res.Folders)
+			if !slices.Equal(res.Folders, tt.want) {
+				t.Errorf("Folders = %q, want %q", res.Folders, tt.want)
+			}
+		})
+	}
+}
+
+func TestResyncReportsFolderOfVanishedItem(t *testing.T) {
+	listing := initial()
+	listing.Items = slices.DeleteFunc(listing.Items, func(it graph.DriveItem) bool { return it.ID == "report" })
+	r, _ := newTestRefresher(t, &fakeRemote{
+		results: []graph.DeltaResult{initial(), {}, listing},
+		errs:    []error{nil, graph.ErrResyncRequired, nil},
+	})
+	if _, err := r.Refresh(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	res, err := r.Refresh(context.Background())
+	if err != nil || !slices.Equal(res.Folders, []string{"docs"}) {
+		t.Errorf("Folders = %q, %v; want docs", res.Folders, err)
+	}
+}

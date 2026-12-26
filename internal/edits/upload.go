@@ -50,6 +50,10 @@ type Uploader struct {
 	Delay     time.Duration
 	LargeFile int64 // DefaultLargeFile if zero
 
+	// FolderChanged, if set, is called after an upload changed what is in a
+	// folder here, such as with a conflict copy. Calls may be simultaneous.
+	FolderChanged func(ctx context.Context, folderID string)
+
 	// sessions are the unfinished uploads of large files, by item ID. Only
 	// Push(Large) uses it.
 	sessions map[string]session
@@ -88,6 +92,7 @@ type job struct {
 	modTime time.Time
 	large   bool
 	commit  *commitLock
+	changed string // folder in which something appeared here, if any
 }
 
 // commitLock holds Edits.structure from the moment OneDrive changes until the
@@ -163,6 +168,9 @@ func (u *Uploader) push(ctx context.Context, p state.Pending, class Size) error 
 		if !errors.Is(err, errConflict) {
 			break
 		}
+	}
+	if j.changed != "" && u.FolderChanged != nil {
+		u.FolderChanged(ctx, j.changed)
 	}
 	if errors.Is(err, errOutdated) {
 		return nil // still pending: the next Push sends what it is now
@@ -379,6 +387,7 @@ func (u *Uploader) sendNew(ctx context.Context, j *job, remote *graph.DriveItem)
 		if remote != nil || attempt > 0 {
 			cfg.Logger.Warn("a file changed both here and on OneDrive; the local version was saved as a separate file",
 				"file", name, "saved as", candidate)
+			j.changed = parent
 		} else if !isLocal(j.p.ItemID) {
 			cfg.Logger.Warn("a file changed here but was deleted on OneDrive; it was uploaded again", "file", name)
 		}

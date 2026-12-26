@@ -1,7 +1,9 @@
 package edits
 
 import (
+	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -191,5 +193,32 @@ func TestUploadChecksAgainAfterWaiting(t *testing.T) {
 	}
 	if f.drive.uploads != 0 {
 		t.Errorf("drive = %q, want the deleted file not uploaded again", f.drive.contents)
+	}
+}
+
+// A conflict copy appears in a folder without any program here creating it.
+func TestConflictCopyReportsFolder(t *testing.T) {
+	f := newFixture(t)
+	var changed []string
+	f.up.FolderChanged = func(_ context.Context, id string) { changed = append(changed, id) }
+
+	f.save(t, "notes", "mine")
+	f.push(t)
+	if len(changed) != 0 {
+		t.Errorf("reported %q after a normal upload, want nothing", changed)
+	}
+	f.save(t, "notes", "mine again")
+	f.drive.put("notes", "docs", "notes.txt", "n9", "theirs")
+	f.push(t)
+	if !slices.Equal(changed, []string{"docs"}) {
+		t.Errorf("reported %q after a conflict, want docs", changed)
+	}
+
+	changed = nil
+	f.create(t, "docs", "new.txt", "mine")
+	f.drive.put("other", "docs", "new.txt", "o1", "theirs")
+	f.push(t)
+	if !slices.Equal(changed, []string{"docs"}) {
+		t.Errorf("reported %q after a taken name, want docs", changed)
 	}
 }

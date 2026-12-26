@@ -100,6 +100,7 @@ internal/cache/      downloaded file contents (singleflight per version)
 internal/edits/      working copies of files changed locally, and their upload
 internal/fusefs/     the FUSE filesystem mounted on ~/OneDrive
 internal/mount/      the files-on-demand service: refresh, mount, unmount
+internal/desktop/    tells KDE which folders changed (D-Bus)
 internal/systemd/    installs the background service (systemd user unit)
 ```
 

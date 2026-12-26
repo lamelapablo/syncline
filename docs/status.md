@@ -70,6 +70,9 @@ files, 838 folders), not only in unit tests:
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - The background service recovering after a crash.
+- Dolphin updating by itself, with the real account. Tested: a real Dolphin
+  without a window reloaded a test mount after a new, a changed and a deleted
+  file.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
@@ -90,8 +93,8 @@ files, 838 folders), not only in unit tests:
 - **Shared-folder shortcuts** (`remoteItem`, folders shared with you and
   added to your OneDrive) are not shown: they are not part of the drive's
   delta.
-- **Changes made on OneDrive do not refresh an open Dolphin window**; press F5.
-  The kernel only announces changes made by local programs.
+- **Changes made on OneDrive take up to a minute** to arrive, the refresh
+  interval. Open Dolphin windows then update; other file managers may need F5.
 - **No progress output** while a large file downloads on first open; the
   program that opened it simply waits.
 - **No cache size limit:** opened files stay in `~/.cache/syncline` until

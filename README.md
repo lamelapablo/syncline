@@ -190,6 +190,7 @@ internal/edits/  local changes waiting to be uploaded
 internal/fusefs/ the FUSE filesystem
 internal/mount/  the files-on-demand service
 internal/systemd/ runs it in the background
+internal/desktop/ makes Dolphin show remote changes
 ```
 
 Code under `internal/` cannot be imported by other modules.

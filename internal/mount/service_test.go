@@ -230,3 +230,45 @@ func TestRunFailsWithoutMetadataWhenOffline(t *testing.T) {
 		t.Errorf("Run() error = %v, want %v", err, offline)
 	}
 }
+
+type fakeNotifier chan string
+
+func (n fakeNotifier) FolderChanged(_ context.Context, path string) error {
+	n <- path
+	return errors.New("no desktop") // must not disturb anything
+}
+
+func TestRunNotifiesChangedFolders(t *testing.T) {
+	requireFUSE(t)
+	remote := &fakeRemote{}
+	docs := graph.DriveItem{ID: "docs", Name: "Docs", Folder: &graph.Folder{}, ParentReference: &graph.ItemReference{ID: "root"}}
+	remote.set(graph.DeltaResult{Items: []graph.DriveItem{rootItem(), docs}, DeltaLink: "link-1"}, nil)
+	ts := newTestService(t, remote)
+	notes := make(fakeNotifier, 100)
+	ts.svc.Notifier = notes
+	ts.start(t)
+
+	inDocs := fileItem("b", "b.txt", "v1", 5)
+	inDocs.ParentReference = &graph.ItemReference{ID: "docs"}
+	remote.set(graph.DeltaResult{Items: []graph.DriveItem{inDocs, fileItem("c", "c.txt", "v1", 5)}, DeltaLink: "link-2"}, nil)
+
+	want := map[string]bool{ts.dir: true, filepath.Join(ts.dir, "Docs"): true}
+	for range 2 {
+		select {
+		case got := <-notes:
+			if !want[got] {
+				t.Errorf("notified %q, want each of %v once", got, want)
+			}
+			delete(want, got)
+			if _, err := os.Stat(filepath.Join(ts.dir, "Docs", "b.txt")); err != nil {
+				t.Errorf("notified before the change was visible: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("no notification; missing %v", want)
+		}
+	}
+	time.Sleep(100 * time.Millisecond) // more refreshes with the same content
+	if len(notes) > 0 {
+		t.Errorf("notified again without changes: %q", <-notes)
+	}
+}

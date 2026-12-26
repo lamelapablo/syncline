@@ -13,6 +13,7 @@ import (
 	"github.com/lamelapablo/syncline/internal/auth"
 	"github.com/lamelapablo/syncline/internal/cache"
 	"github.com/lamelapablo/syncline/internal/cli"
+	"github.com/lamelapablo/syncline/internal/desktop"
 	"github.com/lamelapablo/syncline/internal/edits"
 	"github.com/lamelapablo/syncline/internal/graph"
 	"github.com/lamelapablo/syncline/internal/meta"
@@ -132,6 +133,7 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 			Refresher: &meta.Refresher{Remote: client, State: store},
 			Cache:     contents,
 			Uploader:  &edits.Uploader{Edits: localEdits, Remote: client, Delay: edits.DefaultDelay},
+			Notifier:  &desktop.KDE{Busctl: desktop.Busctl},
 			Logger:    logger,
 			OnReady: func() {
 				ready()
