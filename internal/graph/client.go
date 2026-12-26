@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // DefaultBaseURL is the Microsoft Graph v1.0 endpoint.
@@ -25,6 +26,10 @@ type Client struct {
 	BaseURL    string
 	HTTPClient *http.Client // http.DefaultClient if nil
 	Tokens     TokenSource
+
+	// RetryDelay is the first wait before sending part of a file again; it
+	// doubles each time. One second if zero.
+	RetryDelay time.Duration
 }
 
 // NewClient returns a Client for the real Graph API that authenticates with

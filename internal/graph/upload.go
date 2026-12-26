@@ -13,8 +13,8 @@ import (
 // single request. Larger files need an upload session.
 const MaxSimpleUpload = 250_000_000
 
-// ErrTooLarge means a file is over MaxSimpleUpload.
-var ErrTooLarge = errors.New("file too large for a simple upload")
+// ErrTooLarge means a file is over MaxSimpleUpload or MaxFileSize.
+var ErrTooLarge = errors.New("file too large")
 
 // CreateFile uploads size bytes from r as a new file called name in the
 // folder with ID parentID, and returns the created item. It never overwrites:
