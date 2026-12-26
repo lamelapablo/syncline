@@ -42,13 +42,15 @@ files, 838 folders), not only in unit tests:
 - Editing (2026-12-25, WSL2): a text file created on Windows showed up in the
   mount and in Dolphin; it was edited on Linux and the change reached the
   OneDrive folder on Windows.
+- The full cycle from Dolphin (2026-12-25, WSL2): a file created and written on
+  Linux showed up on Windows, an edit made on Windows showed up on Linux after
+  refreshing Dolphin, and deleting it from Dolphin worked.
 
 **Not verified yet:**
 
-- **Creating, renaming and deleting on the real OneDrive.** Tested with real
-  programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server. In
-  particular: whether `DELETE` accepts a cTag in `If-Match`, and what `PATCH`
-  answers when the name is taken.
+- **Renaming, moving and creating folders on the real OneDrive**, including what
+  `PATCH` answers when the name is taken. Tested with real programs (cp, mv,
+  rm, sed, vim) and FUSE mounts, but a fake server.
 - **Conflict copies on the real OneDrive**, and whether `CreateFile` refuses a
   taken name. Covered by tests with real FUSE mounts but a fake server.
 - Saving from KDE programs and LibreOffice.
@@ -111,8 +113,7 @@ Suggested order, each with TDD and its own commit:
 3. ~~`state`: record of pending uploads (migration 3).~~ Done.
 4. ~~Edit existing files: `edits` (working copies, upload, conflicts), `fusefs`
    and `mount`.~~ Done.
-5. ~~Create, rename and delete files and folders.~~ Done. Next: try them on the
-   real OneDrive.
+5. ~~Create, rename and delete files and folders.~~ Done.
 6. Real test from Dolphin, Kate and LibreOffice (which save through a temporary
    file and a rename).
 7. A basic systemd user service, brought forward from stage 6: start at login,
