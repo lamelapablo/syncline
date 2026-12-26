@@ -77,9 +77,10 @@ files, 838 folders), not only in unit tests:
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - The background service recovering after a crash.
 - Conflict notifications on Plasma.
-- **Interrupting a large upload of a new file by restarting Syncline.** OneDrive
-  keeps a 0-byte file while the upload lasts. If it survives, the new attempt
-  may find its own name taken and make a false conflict copy.
+- Restarting Syncline during a large upload of a new file. On the real OneDrive,
+  a second attempt was refused because of the first one's 0-byte file, and
+  canceling freed the name (2026-12-26). The fix built on that was tested with a
+  fake server only.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
@@ -89,6 +90,8 @@ files, 838 folders), not only in unit tests:
 
 ## Known limitations
 
+- If Syncline is killed just after OneDrive completes a new file and before that
+  is recorded, the next run makes a conflict copy. The moment is very short.
 - **An unfinished large upload starts over** if Syncline is restarted, and on
   Ctrl+C it only gets 30 seconds to finish. It stays pending meanwhile.
 - **Renaming, deleting and creating folders need a connection.**

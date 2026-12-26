@@ -54,10 +54,6 @@ type Uploader struct {
 	// may be simultaneous.
 	OnConflict func(ctx context.Context, c Conflict)
 
-	// sessions are the unfinished uploads of large files, by item ID. Only
-	// Push(Large) uses it.
-	sessions map[string]session
-
 	progress progress
 }
 
@@ -66,12 +62,6 @@ type Conflict struct {
 	FolderID string
 	Name     string // now the version on OneDrive
 	SavedAs  string // the name of the local version, in the same folder
-}
-
-// session is an upload that can be continued.
-type session struct {
-	of  string // what is being uploaded; see job.describe
-	url string
 }
 
 // Size is a class of files that are uploaded together.
@@ -150,6 +140,9 @@ func (u *Uploader) pushDue(ctx context.Context, class Size, delay time.Duration)
 		return err
 	}
 	var errs []error
+	if class == Large {
+		errs = append(errs, u.cancelOrphans(ctx))
+	}
 	for _, p := range due {
 		if ctx.Err() != nil {
 			errs = append(errs, ctx.Err())
@@ -212,6 +205,10 @@ func (u *Uploader) begin(ctx context.Context, p state.Pending, class Size) (*job
 // change was based on, both versions are kept.
 func (u *Uploader) send(ctx context.Context, j *job) error {
 	if !j.large {
+		// It may have been large when an earlier upload began.
+		if err := u.cancel(ctx, j.p.ItemID); err != nil {
+			return err
+		}
 		j.commit.lock()
 		// Waiting for the lock takes a while if a rename or a deletion has
 		// it, and that may be of this very file.
@@ -301,25 +298,31 @@ func (u *Uploader) sendLarge(ctx context.Context, j *job, purpose string, start 
 		return nil
 	}
 
-	of := j.describe(purpose)
-	if s, ok := u.sessions[id]; ok && s.of == of {
-		item, err := u.Remote.SendSession(ctx, s.url, j.file, j.size, before)
+	db, what := u.Edits.cfg.State, u.describe(j, purpose)
+	open, err := db.Upload(ctx, id)
+	if err != nil && !errors.Is(err, state.ErrNotFound) {
+		return graph.DriveItem{}, err
+	}
+	if err == nil && open.What == what {
+		item, err := u.Remote.SendSession(ctx, open.URL, j.file, j.size, before)
 		if !errors.Is(err, graph.ErrSessionExpired) {
 			return item, u.sessionEnded(ctx, id, err)
 		}
-		delete(u.sessions, id)
-	} else if ok {
-		u.cancel(ctx, id)
+	}
+	// An unfinished upload has the name taken on OneDrive, so it would look
+	// like a conflict.
+	if err := u.cancel(ctx, id); err != nil {
+		return graph.DriveItem{}, err
 	}
 
 	uploadURL, err := start()
 	if err != nil {
 		return graph.DriveItem{}, err
 	}
-	if u.sessions == nil {
-		u.sessions = make(map[string]session)
+	// Even if we are being stopped: the next run has to know about it.
+	if err := db.SaveUpload(context.WithoutCancel(ctx), state.Upload{ItemID: id, What: what, URL: uploadURL}); err != nil {
+		return graph.DriveItem{}, errors.Join(err, u.Remote.CancelSession(ctx, uploadURL))
 	}
-	u.sessions[id] = session{of: of, url: uploadURL}
 	item, err := u.Remote.SendSession(ctx, uploadURL, j.file, j.size, before)
 	return item, u.sessionEnded(ctx, id, err)
 }
@@ -327,29 +330,56 @@ func (u *Uploader) sendLarge(ctx context.Context, j *job, purpose string, start 
 // sessionEnded forgets the item's session unless err, the result of sending
 // it, leaves something to continue. It returns err.
 func (u *Uploader) sessionEnded(ctx context.Context, id string, err error) error {
+	var failed error
 	switch {
 	case err == nil, errors.Is(err, graph.ErrSessionExpired):
-		delete(u.sessions, id)
+		failed = u.Edits.cfg.State.DeleteUpload(context.WithoutCancel(ctx), id)
 	case errors.Is(err, errOutdated), errors.Is(err, errConflict), hasStatus(err, http.StatusConflict):
-		u.cancel(ctx, id)
+		failed = u.cancel(ctx, id)
+	}
+	if failed != nil {
+		// Not serious: it is still recorded, so it is tried again later.
+		u.Edits.cfg.Logger.Warn("could not close an upload", "id", id, "err", failed)
 	}
 	return err
 }
 
-// cancel gives up an unfinished upload. OneDrive discards it by itself after
-// some days, so failing to tell it is not serious.
-func (u *Uploader) cancel(ctx context.Context, id string) {
-	s := u.sessions[id]
-	delete(u.sessions, id)
-	if err := u.Remote.CancelSession(ctx, s.url); err != nil && !errors.Is(err, graph.ErrSessionExpired) {
-		u.Edits.cfg.Logger.Warn("could not cancel an upload", "id", id, "err", err)
+// cancel gives up the unfinished upload of a file, if there is one. After an
+// error it stays recorded.
+func (u *Uploader) cancel(ctx context.Context, id string) error {
+	db := u.Edits.cfg.State
+	open, err := db.Upload(ctx, id)
+	if errors.Is(err, state.ErrNotFound) {
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	if err := u.Remote.CancelSession(ctx, open.URL); err != nil && !errors.Is(err, graph.ErrSessionExpired) {
+		return err
+	}
+	return db.DeleteUpload(ctx, id)
+}
+
+// cancelOrphans gives up the unfinished uploads of files that no longer need
+// one.
+func (u *Uploader) cancelOrphans(ctx context.Context) error {
+	ids, err := u.Edits.cfg.State.OrphanUploads(ctx)
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, id := range ids {
+		errs = append(errs, u.cancel(ctx, id))
+	}
+	return errors.Join(errs...)
 }
 
 // describe identifies an upload: a session can only be continued with the
-// same content, for the same purpose.
-func (j *job) describe(purpose string) string {
-	return fmt.Sprintf("%s; change %d; %d bytes", purpose, j.changes, j.size)
+// same content, for the same purpose. Changes are counted per run, so an
+// upload is not continued after a restart.
+func (u *Uploader) describe(j *job, purpose string) string {
+	return fmt.Sprintf("run %s; %s; change %d; %d bytes", u.Edits.run, purpose, j.changes, j.size)
 }
 
 // content returns a reader over the whole content, always from the start.

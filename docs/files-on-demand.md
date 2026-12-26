@@ -195,8 +195,13 @@ flowchart TD
 - OneDrive never shows half a file. A new one appears there with 0 bytes as soon
   as the upload starts, though, and gets its content with the last fragment
   (seen on a personal account).
-- Sessions live in memory: after restarting Syncline, an unfinished upload
-  starts over. Its URL works without a token, so it is not written to disk.
+- That empty file has the name taken. Without care, a new attempt after a
+  restart would take it for someone else's file and make a conflict copy. So
+  the open sessions are recorded in the state (`uploads`), and an earlier one is
+  canceled before starting over, which frees the name.
+- After restarting Syncline, an unfinished upload starts over.
+- A session's URL works without a token, so `state.db` is readable only by the
+  user (mode `0600`).
 
 ## Creating, renaming and deleting
 

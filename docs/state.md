@@ -46,8 +46,14 @@ erDiagram
         INTEGER revision "grows with every local change"
         INTEGER changed_ns "last local change, Unix nanoseconds"
     }
+    uploads {
+        TEXT item_id PK "large file sent in part"
+        TEXT what "which content, and what for"
+        TEXT url "where to send the rest; works without a token"
+    }
     items |o--o{ items : "parent_id → id"
     items |o..o| pending : "item_id (not enforced)"
+    pending |o..o| uploads : "item_id (not enforced)"
 ```
 
 - `meta` is a small key-value table. Today it holds only the delta link.
@@ -86,6 +92,13 @@ stateDiagram-v2
 - `revision` stops an upload from clearing a change it did not send.
 - The table has no foreign key to `items`: if OneDrive deletes a file that has
   unsent changes, the record of those changes must survive.
+
+## Open uploads
+
+`uploads` ([`uploads.go`](../internal/state/uploads.go)) remembers the upload
+sessions OneDrive has open, so a later run can cancel those it left behind; see
+[Large files](files-on-demand.md#large-files). The URLs work without a token, so
+the database has mode `0600`.
 
 ## Rebuilding a path
 

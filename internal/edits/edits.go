@@ -8,6 +8,7 @@ package edits
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -59,6 +60,7 @@ var ErrInUse = errors.New("another syncline is already running")
 type Edits struct {
 	cfg  Config
 	lock *os.File
+	run  string // tells this run of the program from others
 
 	// structure serializes what changes names and folders on OneDrive. It is
 	// held during requests, so it is separate from mu and taken before it.
@@ -102,6 +104,7 @@ func Open(ctx context.Context, cfg Config) (_ *Edits, err error) {
 	}
 	e := &Edits{
 		cfg:      cfg,
+		run:      rand.Text(),
 		copies:   make(map[string]*workingCopy),
 		renamed:  make(map[string]string),
 		original: make(map[string]string),

@@ -33,6 +33,8 @@ type fakeDrive struct {
 
 	// Upload sessions, with fragments of 4 bytes.
 	sessions   map[string]*fakeSession
+	started    int
+	cancelErr  error
 	onFragment func(n int) error // runs before fragment n is stored
 	fragments  int
 	canceled   int
@@ -49,12 +51,16 @@ func (d *fakeDrive) startSession(s fakeSession) (string, error) {
 	if d.sessions == nil {
 		d.sessions = map[string]*fakeSession{}
 	}
-	uploadURL := fmt.Sprintf("session-%d", len(d.sessions)+1)
+	d.started++
+	uploadURL := fmt.Sprintf("session-%d", d.started)
 	d.sessions[uploadURL] = &s
 	return uploadURL, nil
 }
 
 func (d *fakeDrive) StartCreate(_ context.Context, parent, name string) (string, error) {
+	if d.taken(parent, name) {
+		return "", &graph.APIError{StatusCode: http.StatusConflict}
+	}
 	return d.startSession(fakeSession{parent: parent, name: name})
 }
 
@@ -63,6 +69,12 @@ func (d *fakeDrive) StartReplace(_ context.Context, id string) (string, error) {
 }
 
 func (d *fakeDrive) CancelSession(_ context.Context, uploadURL string) error {
+	if d.cancelErr != nil {
+		return d.cancelErr
+	}
+	if d.sessions[uploadURL] == nil {
+		return graph.ErrSessionExpired
+	}
 	d.canceled++
 	delete(d.sessions, uploadURL)
 	return nil
@@ -92,6 +104,7 @@ func (d *fakeDrive) SendSession(ctx context.Context, uploadURL string, r io.Read
 		if s.data = append(s.data, buf...); int64(len(s.data)) < size {
 			continue
 		}
+		delete(d.sessions, uploadURL)
 		content := strings.NewReader(string(s.data))
 		if s.id != "" {
 			return d.ReplaceFile(ctx, s.id, content, size)
@@ -155,14 +168,28 @@ func (d *fakeDrive) ReplaceFile(_ context.Context, id string, r io.Reader, _ int
 	return d.receive(id, it.ParentReference.ID, it.Name, r)
 }
 
+// taken reports whether a file has the name. Like OneDrive, it counts the empty
+// file that stands for an unfinished upload.
+func (d *fakeDrive) taken(parent, name string) bool {
+	for _, s := range d.sessions {
+		if s.id == "" && s.parent == parent && s.name == name {
+			return true
+		}
+	}
+	for _, it := range d.items {
+		if it.Name == name && it.ParentReference != nil && it.ParentReference.ID == parent {
+			return true
+		}
+	}
+	return false
+}
+
 func (d *fakeDrive) CreateFile(_ context.Context, parent, name string, r io.Reader, _ int64) (graph.DriveItem, error) {
 	if _, ok := d.items[parent]; !ok {
 		return graph.DriveItem{}, &graph.APIError{StatusCode: http.StatusNotFound}
 	}
-	for _, it := range d.items {
-		if it.Name == name && it.ParentReference != nil && it.ParentReference.ID == parent {
-			return graph.DriveItem{}, &graph.APIError{StatusCode: http.StatusConflict}
-		}
+	if d.taken(parent, name) {
+		return graph.DriveItem{}, &graph.APIError{StatusCode: http.StatusConflict}
 	}
 	return d.receive("id-of-"+name, parent, name, r)
 }

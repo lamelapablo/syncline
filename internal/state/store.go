@@ -80,6 +80,13 @@ var migrations = []string{
 		revision   INTEGER NOT NULL,
 		changed_ns INTEGER NOT NULL
 	);`,
+
+	// 4: large uploads under way, to continue or cancel them.
+	`CREATE TABLE uploads (
+		item_id TEXT PRIMARY KEY,
+		what    TEXT NOT NULL,
+		url     TEXT NOT NULL
+	);`,
 }
 
 // DefaultPath returns where Syncline keeps its state by default:
@@ -100,6 +107,16 @@ func DefaultPath() (string, error) {
 func Open(ctx context.Context, path string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("creating state directory: %w", err)
+	}
+
+	// It holds the URLs of open uploads, which work without a token. SQLite
+	// gives its other files the same mode.
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, fmt.Errorf("creating state database: %w", err)
+	}
+	if err := errors.Join(f.Chmod(0o600), f.Close()); err != nil {
+		return nil, fmt.Errorf("protecting state database: %w", err)
 	}
 
 	// WAL lets readers work while a writer is busy; busy_timeout makes a
