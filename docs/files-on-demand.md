@@ -192,8 +192,9 @@ flowchart TD
     send -->|"no connection"| retry["stays pending; the next Push<br/>continues where it was"]
 ```
 
-- OneDrive does not change until the last fragment arrives, so half a file is
-  never visible there.
+- OneDrive never shows half a file. A new one appears there with 0 bytes as soon
+  as the upload starts, though, and gets its content with the last fragment
+  (seen on a personal account).
 - Sessions live in memory: after restarting Syncline, an unfinished upload
   starts over. Its URL works without a token, so it is not written to disk.
 

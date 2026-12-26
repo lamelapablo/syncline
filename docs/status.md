@@ -77,6 +77,9 @@ files, 838 folders), not only in unit tests:
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - The background service recovering after a crash.
 - Conflict notifications on Plasma.
+- **Interrupting a large upload of a new file by restarting Syncline.** OneDrive
+  keeps a 0-byte file while the upload lasts. If it survives, the new attempt
+  may find its own name taken and make a false conflict copy.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
