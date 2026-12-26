@@ -62,6 +62,8 @@ files, 838 folders), not only in unit tests:
   OneDrive in 2 s, and it stayed mounted after closing the terminal. It used
   about 17 MB of memory. On `wsl --shutdown` it unmounted cleanly, and it
   started by itself with the next session, mounted in 1 s.
+- Dolphin updating by itself (2026-12-26, WSL2): a file created and another one
+  renamed on Windows showed up in an open window without F5.
 
 **Not verified yet:**
 
@@ -70,9 +72,6 @@ files, 838 folders), not only in unit tests:
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - The background service recovering after a crash.
-- Dolphin updating by itself, with the real account. Tested: a real Dolphin
-  without a window reloaded a test mount after a new, a changed and a deleted
-  file.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
