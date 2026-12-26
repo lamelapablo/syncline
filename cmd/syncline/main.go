@@ -18,6 +18,7 @@ import (
 	"github.com/lamelapablo/syncline/internal/meta"
 	"github.com/lamelapablo/syncline/internal/mount"
 	"github.com/lamelapablo/syncline/internal/state"
+	"github.com/lamelapablo/syncline/internal/systemd"
 )
 
 func main() {
@@ -27,8 +28,8 @@ func main() {
 // run is separate from main so its deferred calls execute before os.Exit,
 // which would otherwise skip them.
 func run() int {
-	// Cancel the context on Ctrl+C or SIGTERM so commands can stop cleanly.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	// Cancel the context on Ctrl+C and the like so commands can stop cleanly.
+	ctx, stop := signal.NotifyContext(context.Background(), stopSignals()...)
 	defer stop()
 
 	tokenPath, err := auth.DefaultTokenPath()
@@ -44,6 +45,17 @@ func run() int {
 	}
 	syncRoot := filepath.Join(home, "OneDrive")
 
+	unitDir, err := systemd.DefaultUnitDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "syncline: %v\n", err)
+		return cli.ExitError
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "syncline: %v\n", err)
+		return cli.ExitError
+	}
+
 	authClient := auth.NewClient()
 	tokens := auth.NewFileStore(tokenPath)
 	graphClient := graph.NewClient(auth.NewTokenSource(authClient, tokens))
@@ -56,8 +68,21 @@ func run() int {
 		Graph:    graphClient,
 		Mount:    newMount(graphClient, syncRoot),
 		SyncRoot: syncRoot,
+
+		Background: &systemd.Installer{UnitDir: unitDir, Exe: exe, Systemctl: systemd.Systemctl},
 	}
 	return app.Run(ctx, os.Args[1:])
+}
+
+// stopSignals returns the signals that end the program cleanly: Ctrl+C,
+// systemd or kill (SIGTERM), and closing the terminal (SIGHUP). Asking for a
+// signal undoes ignoring it, so SIGHUP is left out if nohup ignored it.
+func stopSignals() []os.Signal {
+	signals := []os.Signal{os.Interrupt, syscall.SIGTERM}
+	if !signal.Ignored(syscall.SIGHUP) {
+		signals = append(signals, syscall.SIGHUP)
+	}
+	return signals
 }
 
 // newMount returns a function that opens the state and the content cache and
@@ -108,7 +133,12 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 			Cache:     contents,
 			Uploader:  &edits.Uploader{Edits: localEdits, Remote: client, Delay: edits.DefaultDelay},
 			Logger:    logger,
-			OnReady:   ready,
+			OnReady: func() {
+				ready()
+				if err := systemd.NotifyReady(os.Getenv("NOTIFY_SOCKET")); err != nil {
+					logger.Warn("systemd does not know that the service is ready", "err", err)
+				}
+			},
 		}
 		return svc.Run(ctx)
 	}

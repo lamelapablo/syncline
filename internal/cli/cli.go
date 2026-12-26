@@ -27,6 +27,8 @@ Commands:
   whoami       show the signed-in account
   ls [path]    list files in a OneDrive folder (default: /)
   mount        show OneDrive in ~/OneDrive, downloading files when opened
+  service install | uninstall
+               keep it mounted in the background, from login
   help         show this help
 `
 
@@ -47,6 +49,8 @@ type App struct {
 	Tokens TokenSaver    // used by login
 	Graph  GraphAPI      // used by whoami and ls
 	Mount  MountFunc     // used by mount
+
+	Background Background // used by service
 
 	SyncRoot string // local sync folder, shown in messages
 
@@ -72,6 +76,8 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return a.runWhoami(ctx, rest)
 	case "mount":
 		return a.runMount(ctx, rest)
+	case "service":
+		return a.runService(ctx, rest)
 	case "ls":
 		return a.runLs(ctx, rest)
 	default:

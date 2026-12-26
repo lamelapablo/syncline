@@ -272,8 +272,8 @@ would stay visible forever.
 - `~/OneDrive` must be empty before mounting; Syncline refuses otherwise,
   rather than hiding your files under the mount.
 - If Syncline is killed without unmounting, the folder stays mounted with
-  nothing behind it ("Transport endpoint is not connected"). Syncline detects
-  this and tells you to run `fusermount3 -uz ~/OneDrive`.
+  nothing behind it ("Transport endpoint is not connected"). The next
+  start removes it, so the background service can recover by itself.
 - If a terminal or program is still inside `~/OneDrive` on Ctrl+C, the folder is
   *detached* (`fusermount3 -uz`): it is free to mount again at once, and that
   terminal has to leave the folder and enter it again.
@@ -285,9 +285,10 @@ would stay visible forever.
 
 ## Next stages
 
-1. **Background service**, so no terminal has to stay open.
+1. ~~**Background service**, so no terminal has to stay open.~~ Done; see
+   [Architecture](architecture.md#background-service).
 2. **Offline control:** "always keep on this device", "free up space", cache
    size limit.
-3. **Daemon:** a systemd user service that mounts at login.
+3. **Daemon:** a D-Bus API on that service, for the GUI.
 4. **Dolphin integration:** overlay icons for cloud and downloaded states,
    which require a small C++/Qt plugin for Dolphin, plus context menu actions.

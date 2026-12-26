@@ -24,6 +24,8 @@ syncline login        # sign in to your Microsoft account
 syncline whoami       # show the signed-in account
 syncline ls [path]    # list files in a OneDrive folder (default: /)
 syncline mount        # show OneDrive in ~/OneDrive until Ctrl+C
+syncline service install     # keep it mounted in the background, from login
+syncline service uninstall   # stop that and remove it
 syncline help         # show help
 ```
 
@@ -44,8 +46,8 @@ indexer (Baloo) is enabled, exclude `~/OneDrive` from it, or it will open,
 and therefore download, every file.
 
 If Syncline is killed without unmounting, the folder stays "mounted" with
-nothing behind it ("Transport endpoint is not connected"). Fix it with
-`fusermount3 -uz ~/OneDrive`.
+nothing behind it ("Transport endpoint is not connected"). The next `mount`
+fixes it; to do it by hand, run `fusermount3 -uz ~/OneDrive`.
 
 New files and changes are uploaded about two seconds after you save. Large files
 are sent in parts, so a lost connection does not start them over; stopping
@@ -56,6 +58,30 @@ file also changed on OneDrive, both versions are kept, yours as
 
 Renaming, deleting and creating folders happen on OneDrive at once, so they
 need a connection. Deleted files go to OneDrive's recycle bin.
+
+### In the background
+
+`syncline service install` adds a systemd user service, so that no terminal has
+to stay open. It starts when you log in and restarts if it fails. It needs an
+installed program, not `go run`:
+
+```sh
+go install ./cmd/syncline
+~/go/bin/syncline service install
+```
+
+Run both again to update it. Stop a `syncline mount` of your own first: only
+one can run at a time.
+
+| To | Run |
+| --- | --- |
+| See whether it runs | `systemctl --user status syncline` |
+| Read its messages | `journalctl --user -u syncline` |
+| Stop it until the next login | `systemctl --user stop syncline` |
+| Remove it | `~/go/bin/syncline service uninstall` |
+
+On **WSL**, services do not keep the virtual machine running: Windows may shut
+it down once no Linux program is open, and OneDrive with it.
 
 ## Development
 
@@ -163,6 +189,7 @@ internal/cache/  downloaded file contents
 internal/edits/  local changes waiting to be uploaded
 internal/fusefs/ the FUSE filesystem
 internal/mount/  the files-on-demand service
+internal/systemd/ runs it in the background
 ```
 
 Code under `internal/` cannot be imported by other modules.

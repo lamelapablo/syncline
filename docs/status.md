@@ -20,6 +20,7 @@ and sends to OneDrive what is created, edited, renamed or deleted there.
 | `syncline whoami` | Works. |
 | `syncline ls [path]` | Works. Lists one OneDrive folder through Graph. |
 | `syncline mount` | Works, with changes in both directions. Ctrl+C unmounts. |
+| `syncline service install` / `uninstall` | New. Runs `mount` in the background from login (systemd). |
 
 ## Verified against the real account
 
@@ -54,6 +55,9 @@ files, 838 folders), not only in unit tests:
 - A large file (2026-12-26, WSL2): 300 MB copied with Dolphin went up in
   fragments and showed up on Windows. The hash OneDrive reports
   (`quickXorHash`) matches the local content.
+- Keeping a file's date when it is uploaded (2026-12-26, WSL2): the date did not
+  change here, not even by a fraction of a second, and OneDrive has the same
+  second. The cTag matched afterwards, so the next save is not a conflict.
 
 **Not verified yet:**
 
@@ -61,7 +65,8 @@ files, 838 folders), not only in unit tests:
   OneDrive**, and what `PATCH` answers when the name is taken. Tested with real
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
-- Keeping a file's date when it is uploaded, on the real OneDrive.
+- The background service with the real account, and starting at login. Tested:
+  the unit is valid, and the ready notification reaches systemd.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
@@ -88,8 +93,8 @@ files, 838 folders), not only in unit tests:
   program that opened it simply waits.
 - **No cache size limit:** opened files stay in `~/.cache/syncline` until
   their content changes on OneDrive or they are deleted there.
-- **Foreground only:** `syncline mount` must stay running in a terminal.
-  If it is killed, run `fusermount3 -uz ~/OneDrive`.
+- **On WSL the service does not keep Linux running:** Windows may shut it down
+  once no Linux program is open.
 - **KDE Baloo** would download every file if it indexed `~/OneDrive`. It is
   disabled on the development machine; exclude the folder if it is enabled.
 - The state database has no foreign key for `parent_id`, so schema
@@ -128,9 +133,9 @@ Suggested order, each with TDD and its own commit:
 5. ~~Create, rename and delete files and folders.~~ Done.
 6. Real test from Dolphin, Kate and LibreOffice (which save through a temporary
    file and a rename).
-7. A basic systemd user service, brought forward from stage 6: start at login,
-   restart on failure, unmount cleanly. Today, closing the terminal probably
-   leaves a dead mount, because `SIGHUP` is not handled.
+7. ~~A basic systemd user service, brought forward from stage 6.~~ Done
+   (`syncline service install`), and closing the terminal of a `syncline mount`
+   unmounts cleanly.
 
 ## Later stages
 

@@ -34,6 +34,7 @@ flowchart TD
 | `internal/edits` | Files changed locally: working copies and their upload. | Never |
 | `internal/fusefs` | The FUSE filesystem: answers the kernel's requests. | Never |
 | `internal/mount` | Runs it all: refresh, mount, background refresh, unmount. | Never |
+| `internal/systemd` | Installs the background service and tells systemd when it is ready. | Never |
 | `internal/state` | SQLite record of the drive after the last sync: items and the delta link. | Never |
 
 Code under `internal/` can only be imported from inside this module. That is
@@ -152,5 +153,33 @@ flowchart TD
 ```
 
 Dashed arrows to the daemon are not decided yet. Until the daemon exists,
-`syncline mount` runs the filesystem in the foreground. See
+`syncline mount` does all the work itself, in a terminal or as a service. See
 [Files on demand](files-on-demand.md) for the design.
+
+## Background service
+
+`syncline service install` writes a systemd *user* unit that runs the same
+`syncline mount`; there is no second program.
+
+```mermaid
+sequenceDiagram
+    participant You
+    participant CLI as syncline service install
+    participant SD as systemd (user)
+    participant M as syncline mount
+
+    You->>CLI: run it once
+    CLI->>SD: write syncline.service, enable, restart
+    SD->>M: start
+    M->>M: refresh, mount ~/OneDrive
+    M-->>SD: READY=1 (NOTIFY_SOCKET)
+    SD-->>CLI: started
+    CLI-->>You: "OneDrive is mounted"
+    Note over SD,M: at every login: start<br/>after a failure: start again in 30 s
+    SD->>M: SIGTERM at logout or stop
+    M->>M: unmount, upload what is left
+```
+
+- **`Type=notify`:** without it, systemd would report success before knowing
+  whether the mount works.
+- **`READY=1`** is a datagram to a Unix socket, so it needs no library.
