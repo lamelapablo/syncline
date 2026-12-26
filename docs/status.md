@@ -5,7 +5,7 @@ first when picking the project up, on any machine. Update it at the end of
 every task that changes what works, what is known to be broken, or what
 comes next.
 
-_Last updated: 2026-12-25._
+_Last updated: 2026-12-26._
 
 ## Current state
 
@@ -51,6 +51,9 @@ files, 838 folders), not only in unit tests:
 - A conflict (2026-12-25, WSL2): the same file was saved on Windows and, seconds
   later, on Linux. The Windows version kept the name and the Linux one was
   uploaded as `test (conflict 2026-12-25).txt`; nothing was lost.
+- A large file (2026-12-26, WSL2): 300 MB copied with Dolphin went up in
+  fragments and showed up on Windows. The hash OneDrive reports
+  (`quickXorHash`) matches the local content.
 
 **Not verified yet:**
 
@@ -58,9 +61,7 @@ files, 838 folders), not only in unit tests:
   OneDrive**, and what `PATCH` answers when the name is taken. Tested with real
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
-- **Upload sessions** (files over 10 MiB) on the real OneDrive. A 300 MB file was
-  copied through a FUSE mount and arrived intact, but at a fake server that
-  does not check the protocol; the protocol has its own tests.
+- Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
 - Running for a long time with the background refresh picking up real
@@ -122,7 +123,7 @@ Suggested order, each with TDD and its own commit:
    (`CreateFile`, `ReplaceFile`, `CreateFolder`, `Move`, `Delete`), but tested
    only against a fake server. To check on the
    real service: what `Move` does when the name is taken.
-2. ~~Upload sessions for large files.~~ Done; to check on the real service.
+2. ~~Upload sessions for large files.~~ Done.
 3. ~~`state`: record of pending uploads (migration 3).~~ Done.
 4. ~~Edit existing files: `edits` (working copies, upload, conflicts), `fusefs`
    and `mount`.~~ Done.
