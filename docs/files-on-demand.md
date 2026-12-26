@@ -293,8 +293,7 @@ sequenceDiagram
   created them.
 - **Conflicts** also show a notification, through the standard service that
   every desktop offers (`org.freedesktop.Notifications`).
-- **`busctl`**, part of systemd, sends the signal, so no D-Bus library is needed
-  yet. Without KDE nobody listens, and nothing happens.
+- **`busctl`**, part of systemd, sends the signal. Without KDE nobody listens, and nothing happens.
 
 ## Things to know
 
@@ -318,6 +317,7 @@ sequenceDiagram
    [Architecture](architecture.md#background-service).
 2. **Offline control:** "always keep on this device", "free up space", cache
    size limit.
-3. **Daemon:** a D-Bus API on that service, for the GUI.
+3. **Daemon:** a D-Bus API on that service, for the GUI. Started; see
+   [Architecture](architecture.md#asking-the-service-what-it-does).
 4. **Dolphin integration:** overlay icons for cloud and downloaded states,
    which require a small C++/Qt plugin for Dolphin, plus context menu actions.

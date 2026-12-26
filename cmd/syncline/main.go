@@ -16,6 +16,7 @@ import (
 	"github.com/lamelapablo/syncline/internal/desktop"
 	"github.com/lamelapablo/syncline/internal/edits"
 	"github.com/lamelapablo/syncline/internal/graph"
+	"github.com/lamelapablo/syncline/internal/ipc"
 	"github.com/lamelapablo/syncline/internal/meta"
 	"github.com/lamelapablo/syncline/internal/mount"
 	"github.com/lamelapablo/syncline/internal/state"
@@ -71,6 +72,7 @@ func run() int {
 		SyncRoot: syncRoot,
 
 		Background: &systemd.Installer{UnitDir: unitDir, Exe: exe, Systemctl: systemd.Systemctl},
+		Status:     ipc.Bus{}.Status,
 	}
 	return app.Run(ctx, os.Args[1:])
 }
@@ -127,16 +129,25 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 			}
 		}()
 
+		uploader := &edits.Uploader{Edits: localEdits, Remote: client, Delay: edits.DefaultDelay}
+		stopServing := func() error { return nil }
+		defer func() { _ = stopServing() }() // the bus notices anyway when we end
+
 		svc := &mount.Service{
 			Dir:       syncRoot,
 			State:     store,
 			Refresher: &meta.Refresher{Remote: client, State: store},
 			Cache:     contents,
-			Uploader:  &edits.Uploader{Edits: localEdits, Remote: client, Delay: edits.DefaultDelay},
+			Uploader:  uploader,
 			Notifier:  &desktop.Notifier{Busctl: desktop.Busctl},
 			Logger:    logger,
 			OnReady: func() {
 				ready()
+				if stop, err := (ipc.Bus{}).Serve(uploader.Status); err != nil {
+					logger.Warn("'syncline status' will not work", "err", err)
+				} else {
+					stopServing = stop
+				}
 				if err := systemd.NotifyReady(os.Getenv("NOTIFY_SOCKET")); err != nil {
 					logger.Warn("systemd does not know that the service is ready", "err", err)
 				}

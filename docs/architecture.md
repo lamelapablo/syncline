@@ -34,6 +34,7 @@ flowchart TD
 | `internal/edits` | Files changed locally: working copies and their upload. | Never |
 | `internal/fusefs` | The FUSE filesystem: answers the kernel's requests. | Never |
 | `internal/mount` | Runs it all: refresh, mount, background refresh, unmount. | Never |
+| `internal/ipc` | The D-Bus API of the running service, and the client for it. | Never |
 | `internal/desktop` | Tells the desktop what happened: folders to read again, conflicts. | Never |
 | `internal/systemd` | Installs the background service and tells systemd when it is ready. | Never |
 | `internal/state` | SQLite record of the drive after the last sync: items and the delta link. | Never |
@@ -143,8 +144,8 @@ flowchart TD
         authPkg["internal/auth"]
     end
 
-    cliF -. "IPC (D-Bus?)" .-> daemon
-    gui -. "IPC (D-Bus?)" .-> daemon
+    cliF -. "D-Bus" .-> daemon
+    gui -. "D-Bus" .-> daemon
     daemon --> fusePkg
     fusePkg --> statePkg
     fusePkg --> cachePkg
@@ -184,3 +185,31 @@ sequenceDiagram
 - **`Type=notify`:** without it, systemd would report success before knowing
   whether the mount works.
 - **`READY=1`** is a datagram to a Unix socket, so it needs no library.
+
+## Asking the service what it does
+
+`syncline status` is another process, so it asks the running one over the
+user's D-Bus ([`ipc`](../internal/ipc/ipc.go)). A tray icon can do the same.
+
+```mermaid
+sequenceDiagram
+    participant C as syncline status
+    participant B as D-Bus (user)
+    participant M as syncline mount
+    participant U as edits.Uploader
+
+    M->>B: take the name io.github.lamelapablo.Syncline1
+    Note over U: before each fragment:<br/>progress.set(bytes that arrived)
+    C->>B: Status()
+    B->>M: Status()
+    M->>U: Status(ctx)
+    U-->>M: uploading (name, sent, size), waiting (names)
+    M-->>C: answer
+    C-->>C: "45 %  big.iso"
+```
+
+- **No name on the bus means no Syncline running** (`ErrNotRunning`).
+- **The progress moves in steps of 10 MiB**, the size of a fragment. Smaller
+  files are sent whole, so they go from 0 % to done.
+- **Without Go:** `busctl --user call io.github.lamelapablo.Syncline1
+  /io/github/lamelapablo/Syncline1 io.github.lamelapablo.Syncline1 Status`.
