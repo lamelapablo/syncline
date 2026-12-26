@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 // Item returns the current metadata of the item with the given ID. If it does
@@ -52,6 +53,32 @@ func (c *Client) Move(ctx context.Context, id, parentID, name string) (DriveItem
 	return item, nil
 }
 
+// SetModTime changes the item's modification date, which an upload sets to the
+// moment it arrived. OneDrive drops the fractions of a second.
+//
+// It does so only if cTag is still the item's version; otherwise the error
+// wraps an *APIError with status 412. So the version returned has the same
+// content, even if its cTag is another one.
+func (c *Client) SetModTime(ctx context.Context, id, cTag string, date time.Time) (DriveItem, error) {
+	var in struct {
+		FileSystemInfo struct {
+			LastModified time.Time `json:"lastModifiedDateTime"`
+		} `json:"fileSystemInfo"`
+	}
+	in.FileSystemInfo.LastModified = date.UTC()
+
+	var item DriveItem
+	header := http.Header{"If-Match": {cTag}}
+	if err := c.sendJSONWith(ctx, header, http.MethodPatch, itemPath(id), in, &item); err != nil {
+		return DriveItem{}, fmt.Errorf("setting the date of %s: %w", id, err)
+	}
+	return item, nil
+}
+
+// SameDate reports whether two dates of the same version of a file are the
+// same one, before and after OneDrive dropped its fractions of a second.
+func SameDate(a, b time.Time) bool { return a.Sub(b).Abs() < time.Second }
+
 // Delete moves the item with the given ID, and everything inside it if it is
 // a folder, to OneDrive's recycle bin.
 //
@@ -80,6 +107,11 @@ func itemPath(id string) string {
 // sendJSON sends in as JSON to path (relative to BaseURL) and decodes the
 // response into out.
 func (c *Client) sendJSON(ctx context.Context, method, path string, in, out any) error {
+	return c.sendJSONWith(ctx, http.Header{}, method, path, in, out)
+}
+
+// sendJSONWith is sendJSON with extra headers.
+func (c *Client) sendJSONWith(ctx context.Context, header http.Header, method, path string, in, out any) error {
 	body, err := json.Marshal(in)
 	if err != nil {
 		return fmt.Errorf("encoding request: %w", err)
@@ -88,6 +120,7 @@ func (c *Client) sendJSON(ctx context.Context, method, path string, in, out any)
 	if err != nil {
 		return err
 	}
+	req.Header = header
 	req.Header.Set("Content-Type", "application/json")
 	return c.do(req, out)
 }

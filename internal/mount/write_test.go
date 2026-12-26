@@ -46,12 +46,28 @@ func (f *fakeRemote) ReplaceFile(_ context.Context, id string, r io.Reader, size
 	f.contents[id] = string(data)
 	for i, it := range f.result.Items {
 		if it.ID == id {
-			it.CTag, it.Size = fmt.Sprintf("up-%d", f.uploads), size
+			it.CTag, it.Size, it.LastModified = fmt.Sprintf("up-%d", f.uploads), size, received()
 			f.result.Items[i] = it
 			return it, nil
 		}
 	}
 	return graph.DriveItem{}, &graph.APIError{StatusCode: 404}
+}
+
+// received is the date OneDrive gives to an upload that arrives now. It is a
+// bit late, to be told apart from the file's own.
+func received() time.Time { return time.Now().Add(3 * time.Second).Truncate(time.Second) }
+
+func (f *fakeRemote) SetModTime(_ context.Context, id, cTag string, date time.Time) (graph.DriveItem, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, it := range f.result.Items {
+		if it.ID == id && it.CTag == cTag {
+			f.result.Items[i].LastModified = date.Truncate(time.Second)
+			return f.result.Items[i], nil
+		}
+	}
+	return graph.DriveItem{}, &graph.APIError{StatusCode: 412}
 }
 
 // add appends a new item. f.mu must be held.
@@ -76,7 +92,8 @@ func (f *fakeRemote) CreateFile(_ context.Context, parent, name string, r io.Rea
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.uploads++
-	it, err := f.add(graph.DriveItem{Name: name, File: &graph.File{}, Size: size, CTag: fmt.Sprintf("up-%d", f.uploads)}, parent)
+	it, err := f.add(graph.DriveItem{Name: name, File: &graph.File{}, Size: size,
+		CTag: fmt.Sprintf("up-%d", f.uploads), LastModified: received()}, parent)
 	if err == nil {
 		f.contents[it.ID] = string(data)
 	}
@@ -354,17 +371,6 @@ func TestRunFollowsPrograms(t *testing.T) {
 						continue
 					}
 				}
-				if step.needs == "vim" {
-					// The file's date changes when its upload is recorded, and
-					// vim does not save a file that changed since it read it.
-					eventually(t, func() error {
-						waiting, err := ts.svc.State.AllPending(context.Background())
-						if err == nil && len(waiting) > 0 {
-							err = fmt.Errorf("still waiting to be uploaded: %v", waiting)
-						}
-						return err
-					})
-				}
 				// Not cmd.Dir: the new process would enter the mount before this
 				// one, which serves it, is free to answer, and both would hang.
 				cmd := exec.Command("sh", "-ec", `cd "$0"; `+step.script, ts.dir)
@@ -515,4 +521,34 @@ func TestLargeUploadDoesNotBlockTheRest(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+func TestDateStaysAfterUpload(t *testing.T) {
+	requireFUSE(t)
+	ts := newWritableService(t, 0)
+	ts.start(t)
+	path := filepath.Join(ts.dir, "new.txt")
+	if err := os.WriteFile(path, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() error {
+		if ts.remote.tree()["new.txt"] != "x" {
+			return errors.New("not uploaded")
+		}
+		return nil
+	})
+	// Long enough for refreshes, and for the kernel to ask again.
+	for end := time.Now().Add(1500 * time.Millisecond); time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+		now, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !now.ModTime().Equal(before.ModTime()) {
+			t.Fatalf("date = %v, want it to stay %v", now.ModTime(), before.ModTime())
+		}
+	}
 }

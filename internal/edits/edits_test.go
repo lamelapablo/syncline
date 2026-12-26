@@ -36,6 +36,8 @@ type fakeDrive struct {
 	onFragment func(n int) error // runs before fragment n is stored
 	fragments  int
 	canceled   int
+
+	dateErr error
 }
 
 type fakeSession struct {
@@ -96,6 +98,21 @@ func (d *fakeDrive) SendSession(ctx context.Context, uploadURL string, r io.Read
 		}
 		return d.CreateFile(ctx, s.parent, s.name, content, size)
 	}
+}
+
+// SetModTime gives the item a new cTag as well, as some accounts may do.
+func (d *fakeDrive) SetModTime(_ context.Context, id, cTag string, date time.Time) (graph.DriveItem, error) {
+	it := d.items[id]
+	if d.dateErr != nil {
+		return graph.DriveItem{}, d.dateErr
+	}
+	if it.CTag != cTag {
+		return graph.DriveItem{}, &graph.APIError{StatusCode: http.StatusPreconditionFailed}
+	}
+	it.LastModified = date.Truncate(time.Second)
+	it.CTag += "-dated"
+	d.items[id] = it
+	return it, nil
 }
 
 func (d *fakeDrive) put(id, parent, name, ctag, content string) {
@@ -365,10 +382,10 @@ func TestPushReplacesUnchangedRemote(t *testing.T) {
 		t.Errorf("pending = %+v, want none", p)
 	}
 	it, err := f.state.Item(ctx, "notes")
-	if err != nil || it.CTag != "up-1" || it.Size != 9 || it.Name != "notes.txt" || it.ParentID != "docs" {
+	if err != nil || it.CTag != "up-1-dated" || it.Size != 9 || it.Name != "notes.txt" || it.ParentID != "docs" {
 		t.Errorf("state = %+v, %v; want the uploaded version", it, err)
 	}
-	if !f.cache.Has("notes", "up-1") {
+	if !f.cache.Has("notes", "up-1-dated") {
 		t.Error("the uploaded content is not in the cache; it would be downloaded again")
 	}
 }

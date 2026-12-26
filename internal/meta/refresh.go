@@ -94,11 +94,17 @@ func apply(ctx context.Context, tx *state.Store, item graph.DriveItem, res *Resu
 		return nil
 	}
 
+	date := item.LastModified
 	known, err := tx.Item(ctx, item.ID)
 	switch {
 	case err == nil:
 		if !item.IsFolder() && known.CTag != item.CTag {
 			res.Changed = append(res.Changed, item.ID)
+		}
+		if known.CTag == item.CTag && graph.SameDate(known.ModTime, date) {
+			// Keep the precise date of a file saved here: programs take any
+			// difference for a change.
+			date = known.ModTime
 		}
 	case !errors.Is(err, state.ErrNotFound):
 		return err
@@ -110,7 +116,7 @@ func apply(ctx context.Context, tx *state.Store, item graph.DriveItem, res *Resu
 		Name:     item.Name,
 		IsFolder: item.IsFolder(),
 		Size:     item.Size,
-		ModTime:  item.LastModified,
+		ModTime:  date,
 		CTag:     item.CTag,
 	})
 }

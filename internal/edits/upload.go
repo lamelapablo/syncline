@@ -38,6 +38,8 @@ type Remote interface {
 	StartCreate(ctx context.Context, parentID, name string) (uploadURL string, err error)
 	SendSession(ctx context.Context, uploadURL string, r io.ReaderAt, size int64, before func(last bool) error) (graph.DriveItem, error)
 	CancelSession(ctx context.Context, uploadURL string) error
+
+	SetModTime(ctx context.Context, id, cTag string, date time.Time) (graph.DriveItem, error)
 }
 
 // Uploader sends local changes to OneDrive. Create one with a literal; it
@@ -83,6 +85,7 @@ type job struct {
 	changes int // wc.changes when it started
 	file    *os.File
 	size    int64
+	modTime time.Time
 	large   bool
 	commit  *commitLock
 }
@@ -214,7 +217,24 @@ func (u *Uploader) send(ctx context.Context, j *job) error {
 	if err != nil {
 		return err
 	}
-	return u.Edits.finishReplace(j.p, uploaded)
+	return u.Edits.finishReplace(j.p, u.keepDate(ctx, j, uploaded))
+}
+
+// keepDate gives uploaded, the file j became on OneDrive, the date it has
+// here, and returns it updated. With the date of the upload, an editor that
+// has the file open would think that another program changed it.
+func (u *Uploader) keepDate(ctx context.Context, j *job, uploaded graph.DriveItem) graph.DriveItem {
+	dated, err := u.Remote.SetModTime(ctx, uploaded.ID, uploaded.CTag, j.modTime)
+	if err != nil {
+		// Not serious: the content is there.
+		u.Edits.cfg.Logger.Warn("could not keep the date of an uploaded file", "id", uploaded.ID, "err", err)
+		return uploaded
+	}
+	if graph.SameDate(dated.LastModified, j.modTime) {
+		dated.LastModified = j.modTime
+	}
+	uploaded.CTag, uploaded.LastModified = dated.CTag, dated.LastModified
+	return uploaded
 }
 
 // sendReplacement uploads the change as a new version of its file.
@@ -362,7 +382,7 @@ func (u *Uploader) sendNew(ctx context.Context, j *job, remote *graph.DriveItem)
 		} else if !isLocal(j.p.ItemID) {
 			cfg.Logger.Warn("a file changed here but was deleted on OneDrive; it was uploaded again", "file", name)
 		}
-		saved := toItem(created, parent, candidate)
+		saved := toItem(u.keepDate(ctx, j, created), parent, candidate)
 		if remote != nil {
 			return u.Edits.finishCopy(j.p, saved, *remote)
 		}
@@ -470,7 +490,7 @@ func (e *Edits) openIdle(p state.Pending, item state.Item, class Size, largeFile
 	}
 	wc.sending = true
 	return &job{
-		p: p, item: item, wc: wc, changes: wc.changes, file: f, size: info.Size(), large: large,
+		p: p, item: item, wc: wc, changes: wc.changes, file: f, size: info.Size(), modTime: info.ModTime(), large: large,
 		commit: &commitLock{mu: &e.structure},
 	}, nil
 }

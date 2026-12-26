@@ -328,4 +328,5 @@ without sending file contents. The `edits` package uses them.
 | `Item` | `GET /items/{id}` | Current metadata of one item. |
 | `CreateFolder` | `POST /items/{parent}/children` | Fails with 409 if the name is taken. |
 | `Move` | `PATCH /items/{id}` | Renames and moves in one request. Microsoft does not document what happens if the name is taken. |
+| `SetModTime` | `PATCH /items/{id}` | Changes `fileSystemInfo`. Sends `If-Match`, so the cTag it returns belongs to the same content. |
 | `Delete` | `DELETE /items/{id}` | Goes to the recycle bin. With a cTag, sends `If-Match`, so a file that changed on OneDrive is kept (412). |

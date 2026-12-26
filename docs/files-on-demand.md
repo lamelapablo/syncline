@@ -161,6 +161,10 @@ flowchart TD
   stays pending, now based on the version just uploaded.
 - **Uploads and refreshes take turns** (`Edits.structure`). A listing fetched
   before an upload and applied after it would bring back the old version.
+- **The date stays.** OneDrive dates an upload when it arrives, and an editor
+  that has the file open would warn that it changed. So the local date is sent
+  right after (`SetModTime`). OneDrive drops the fractions of a second; the
+  state keeps the precise date, and a refresh does not replace it.
 - **Files deleted on OneDrive** keep their row in the state while they have
   unsent changes, because the upload needs their name and folder.
 - **One Syncline at a time:** the folder is locked with `flock`. Files found

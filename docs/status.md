@@ -61,6 +61,7 @@ files, 838 folders), not only in unit tests:
   OneDrive**, and what `PATCH` answers when the name is taken. Tested with real
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
+- Keeping a file's date when it is uploaded, on the real OneDrive.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
@@ -76,11 +77,8 @@ files, 838 folders), not only in unit tests:
 - **Renaming, deleting and creating folders need a connection.**
 - OneDrive ignores case in names and Linux does not: creating `Notes.txt` next
   to `notes.txt` ends in a conflict copy.
-- Changing only a file's date is accepted but not sent to OneDrive, and after
-  an upload the date becomes OneDrive's.
-  So an editor that keeps the file open may warn
-  that it changed on disk a few seconds after each save (seen with vim).
-  Fix: send the local date to OneDrive (`fileSystemInfo`).
+- Changing only a file's date is accepted but not sent to OneDrive. The date
+  goes with the content when that is uploaded.
 - **Shared-folder shortcuts** (`remoteItem`, folders shared with you and
   added to your OneDrive) are not shown: they are not part of the drive's
   delta.

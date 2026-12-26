@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"reflect"
 	"testing"
+	"time"
 )
 
 // checkRequest fails the test unless r is an authenticated request with the
@@ -139,5 +140,22 @@ func TestItem(t *testing.T) {
 	got, err := c.Item(context.Background(), "ABC!123")
 	if err != nil || got.ID != "ABC!123" || got.CTag != "tag-2" {
 		t.Errorf("Item() = %+v, %v; want the item with its cTag", got, err)
+	}
+}
+
+func TestSetModTime(t *testing.T) {
+	c := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		if got := r.Header.Get("If-Match"); got != "tag-1" {
+			t.Errorf("If-Match = %q, want the version just uploaded", got)
+		}
+		checkRequest(t, r, http.MethodPatch, "/me/drive/items/ABC%21123", map[string]any{
+			"fileSystemInfo": map[string]any{"lastModifiedDateTime": "2026-12-26T13:00:00.5Z"},
+		})
+		writeJSON(t, w, http.StatusOK, map[string]any{"id": "ABC!123", "cTag": "tag-2"})
+	})
+	date := time.Date(2026, 12, 26, 10, 0, 0, 5e8, time.FixedZone("ART", -3*60*60))
+	got, err := c.SetModTime(context.Background(), "ABC!123", "tag-1", date)
+	if err != nil || got.CTag != "tag-2" {
+		t.Errorf("SetModTime() = %+v, %v; want the updated item", got, err)
 	}
 }

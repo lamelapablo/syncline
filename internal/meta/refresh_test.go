@@ -277,3 +277,46 @@ func TestRefreshKeepsItemsWithLocalChanges(t *testing.T) {
 		})
 	}
 }
+
+// OneDrive drops the fractions of a second from the dates it is sent.
+func TestRefreshKeepsPreciseDates(t *testing.T) {
+	precise := mtime.Add(123456789 * time.Nanosecond)
+	touched := file("report", "docs", "report.pdf", "r1", 2048)
+	touched.LastModified = mtime.Add(time.Hour)
+	edited := file("notes", "root", "notes.txt", "n2", 8)
+
+	tests := []struct {
+		name string
+		item graph.DriveItem
+		want time.Time
+	}{
+		{"same version and second", file("notes", "root", "notes.txt", "n1", 8), precise},
+		{"same second, another version", edited, mtime},
+		{"another date", touched, mtime.Add(time.Hour)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx := context.Background()
+			r, st := newTestRefresher(t, &fakeRemote{results: []graph.DeltaResult{
+				initial(), {Items: []graph.DriveItem{tt.item}, DeltaLink: "link-2"},
+			}})
+			if _, err := r.Refresh(ctx); err != nil {
+				t.Fatal(err)
+			}
+			it, err := st.Item(ctx, tt.item.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			it.ModTime = precise // as an upload from here leaves it
+			if err := st.PutItem(ctx, it); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := r.Refresh(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if it, err = st.Item(ctx, tt.item.ID); err != nil || !it.ModTime.Equal(tt.want) {
+				t.Errorf("ModTime = %v, %v; want %v", it.ModTime, err, tt.want)
+			}
+		})
+	}
+}
