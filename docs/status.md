@@ -68,6 +68,9 @@ files, 838 folders), not only in unit tests:
 - A conflict notification (2026-12-26, WSL2 with `dunst`, because WSL has no
   program to show them): it appeared after a real conflict on `test.txt`.
 - `syncline status` (2026-12-26, WSL2) showed the progress of a 300 MB upload.
+- A crash during a large upload (2026-12-26, WSL2): the service was killed about
+  20 s after a new 300 MB file was copied. systemd started it again after 30 s,
+  it mounted again, and the file was uploaded without a false conflict copy.
 
 **Not verified yet:**
 
@@ -75,12 +78,7 @@ files, 838 folders), not only in unit tests:
   OneDrive**, and what `PATCH` answers when the name is taken. Tested with real
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
-- The background service recovering after a crash.
 - Conflict notifications on Plasma.
-- Restarting Syncline during a large upload of a new file. On the real OneDrive,
-  a second attempt was refused because of the first one's 0-byte file, and
-  canceling freed the name (2026-12-26). The fix built on that was tested with a
-  fake server only.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
