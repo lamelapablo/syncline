@@ -224,20 +224,20 @@ func (s *Service) refresh(ctx context.Context) error {
 	return nil
 }
 
-// prepareDir creates the mount point if needed and checks it is empty.
+// prepareDir creates the mount point if needed and checks it is empty. If a
+// Syncline that was killed left a dead mount there, it removes it.
 func prepareDir(dir string) error {
 	// Checked first because MkdirAll hides it behind "file exists".
 	if _, err := os.Stat(dir); errors.Is(err, syscall.ENOTCONN) {
-		return staleMount(dir)
+		if err := removeDeadMount(dir); err != nil {
+			return err
+		}
 	}
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("creating %s: %w", dir, err)
 	}
 	f, err := os.Open(dir)
 	if err != nil {
-		if errors.Is(err, syscall.ENOTCONN) {
-			return staleMount(dir)
-		}
 		return err
 	}
 	defer func() { _ = f.Close() }() // read-only directory handle: nothing to lose
@@ -246,8 +246,6 @@ func prepareDir(dir string) error {
 	switch {
 	case errors.Is(err, io.EOF):
 		return nil // empty
-	case errors.Is(err, syscall.ENOTCONN):
-		return staleMount(dir)
 	case err != nil:
 		return err
 	default:
@@ -255,10 +253,35 @@ func prepareDir(dir string) error {
 	}
 }
 
-// staleMount explains a mount left behind by a Syncline that did not exit
-// cleanly ("transport endpoint is not connected").
-func staleMount(dir string) error {
-	return fmt.Errorf("%s is still mounted from an earlier run; unmount it with: fusermount3 -uz %s", dir, dir)
+// removeDeadMount removes the mount of a program that no longer runs
+// ("transport endpoint is not connected") from dir, if it was Syncline.
+func removeDeadMount(dir string) error {
+	mounts, err := os.ReadFile("/proc/self/mounts")
+	if err != nil {
+		return fmt.Errorf("reading what is mounted: %w", err)
+	}
+	if kind := mountedAs(string(mounts), dir); kind != "fuse.syncline" {
+		return fmt.Errorf("%s is the dead mount of another program (%s)", dir, kind)
+	}
+	if err := detach(dir); err != nil {
+		return fmt.Errorf("removing the dead mount on %s: %w", dir, err)
+	}
+	return nil
+}
+
+// mountedAs returns the type of the filesystem mounted on dir, or "" if there
+// is none. mounts is the content of /proc/self/mounts: one mount per line, with
+// its source, folder and type; spaces in names are written as \040.
+func mountedAs(mounts, dir string) string {
+	kind := ""
+	unescape := strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`)
+	for line := range strings.Lines(mounts) {
+		fields := strings.Fields(line)
+		if len(fields) >= 3 && unescape.Replace(fields[1]) == dir {
+			kind = fields[2] // the last one is on top
+		}
+	}
+	return kind
 }
 
 func (s *Service) logger() *slog.Logger {

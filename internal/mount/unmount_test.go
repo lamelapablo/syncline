@@ -2,10 +2,11 @@ package mount
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ func TestRunUnmountsFolderInUse(t *testing.T) {
 func TestAbandonMount(t *testing.T) {
 	dir := os.Getenv(abandonDirEnv)
 	if dir == "" {
-		t.Skip("helper for TestPrepareDirExplainsStaleMount")
+		t.Skip("helper for TestPrepareDirRemovesStaleMount")
 	}
 	remote := &fakeRemote{}
 	remote.set(graph.DeltaResult{Items: []graph.DriveItem{rootItem()}, DeltaLink: "link"}, nil)
@@ -70,7 +71,7 @@ func TestAbandonMount(t *testing.T) {
 	_ = ts.svc.Run(context.Background()) // until killed
 }
 
-func TestPrepareDirExplainsStaleMount(t *testing.T) {
+func TestPrepareDirRemovesStaleMount(t *testing.T) {
 	requireFUSE(t)
 	dir := filepath.Join(t.TempDir(), "OneDrive")
 	cmd := exec.Command(os.Args[0], "-test.run=^TestAbandonMount$", "-test.timeout=30s")
@@ -88,8 +89,29 @@ func TestPrepareDirExplainsStaleMount(t *testing.T) {
 	}
 	_ = cmd.Wait() // reports the kill
 
-	err := prepareDir(dir)
-	if err == nil || !strings.Contains(err.Error(), "fusermount3 -uz "+dir) {
-		t.Errorf("prepareDir() error = %v, want it to say how to unmount", err)
+	if _, err := os.Stat(dir); !errors.Is(err, syscall.ENOTCONN) {
+		t.Fatalf("Stat() error = %v, want a dead mount; the test proves nothing", err)
+	}
+	if err := prepareDir(dir); err != nil {
+		t.Errorf("prepareDir() error = %v, want the dead mount removed", err)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("ReadDir() = %v, %v; want an empty folder", entries, err)
+	}
+}
+
+func TestMountedAs(t *testing.T) {
+	const mounts = `/dev/sdd / ext4 rw 0 0
+syncline /home/ada/My\040Drive fuse.syncline rw 0 0
+ada@host:/ /home/ada/remote fuse.sshfs rw 0 0
+`
+	for dir, want := range map[string]string{
+		"/home/ada/My Drive": "fuse.syncline",
+		"/home/ada/remote":   "fuse.sshfs",
+		"/home/ada":          "",
+	} {
+		if got := mountedAs(mounts, dir); got != want {
+			t.Errorf("mountedAs(%q) = %q, want %q", dir, got, want)
+		}
 	}
 }
