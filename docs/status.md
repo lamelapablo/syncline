@@ -45,12 +45,15 @@ files, 838 folders), not only in unit tests:
 - The full cycle from Dolphin (2026-12-25, WSL2): a file created and written on
   Linux showed up on Windows, an edit made on Windows showed up on Linux after
   refreshing Dolphin, and deleting it from Dolphin worked.
+- Creating a folder, creating a file in it and moving the file to the parent
+  folder, all from Dolphin (2026-12-25, WSL2). The mount and OneDrive ended up
+  with the same contents.
 
 **Not verified yet:**
 
-- **Renaming, moving and creating folders on the real OneDrive**, including what
-  `PATCH` answers when the name is taken. Tested with real programs (cp, mv,
-  rm, sed, vim) and FUSE mounts, but a fake server.
+- **Renaming in place, copying whole folders and deleting folders on the real
+  OneDrive**, and what `PATCH` answers when the name is taken. Tested with real
+  programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - **Conflict copies on the real OneDrive**, and whether `CreateFile` refuses a
   taken name. Covered by tests with real FUSE mounts but a fake server.
 - Saving from KDE programs and LibreOffice.
