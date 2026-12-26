@@ -43,6 +43,8 @@ type querier interface {
 type Store struct {
 	db *sql.DB
 	q  querier // db, or the transaction inside InTx
+	// turn has room for one value, held by whoever is writing. Nil inside InTx.
+	turn chan struct{}
 }
 
 // migrations bring the schema from one version to the next. The database's
@@ -110,7 +112,7 @@ func Open(ctx context.Context, path string) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("opening state database: %w", err)
 	}
-	s := &Store{db: db, q: db}
+	s := &Store{db: db, q: db, turn: make(chan struct{}, 1)}
 	if err := s.migrate(ctx); err != nil {
 		_ = db.Close() // already failing; report the migration error
 		return nil, err
@@ -151,9 +153,42 @@ func (s *Store) Close() error {
 	return s.db.Close()
 }
 
+// takeTurn waits until no other goroutine is writing. The caller must call
+// done afterwards.
+//
+// SQLite allows one writer at a time, but has no queue: a waiting writer just
+// retries now and then, so an unlucky one could fail after busy_timeout. The
+// senders blocked on a Go channel are served in order.
+func (s *Store) takeTurn(ctx context.Context) (done func(), err error) {
+	if s.turn == nil {
+		return func() {}, nil // inside a transaction, which has the turn
+	}
+	select {
+	case s.turn <- struct{}{}:
+		return func() { <-s.turn }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// exec runs a statement that writes, in its turn.
+func (s *Store) exec(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	done, err := s.takeTurn(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	return s.q.ExecContext(ctx, query, args...)
+}
+
 // InTx runs fn inside a transaction. If fn returns an error, nothing it wrote
 // is kept; otherwise everything is committed together.
 func (s *Store) InTx(ctx context.Context, fn func(tx *Store) error) error {
+	done, err := s.takeTurn(ctx)
+	if err != nil {
+		return fmt.Errorf("starting transaction: %w", err)
+	}
+	defer done()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("starting transaction: %w", err)
@@ -183,7 +218,7 @@ func (s *Store) DeltaLink(ctx context.Context) (string, error) {
 
 // SetDeltaLink saves the delta link to resume from next time.
 func (s *Store) SetDeltaLink(ctx context.Context, link string) error {
-	_, err := s.q.ExecContext(ctx,
+	_, err := s.exec(ctx,
 		`INSERT INTO meta (key, value) VALUES ('delta_link', ?)
 		 ON CONFLICT (key) DO UPDATE SET value = excluded.value`, link)
 	if err != nil {
@@ -194,7 +229,7 @@ func (s *Store) SetDeltaLink(ctx context.Context, link string) error {
 
 // PutItem inserts it, or replaces the item with the same ID.
 func (s *Store) PutItem(ctx context.Context, it Item) error {
-	_, err := s.q.ExecContext(ctx,
+	_, err := s.exec(ctx,
 		`INSERT INTO items (id, parent_id, name, is_folder, size, mtime_ns, ctag)
 		 VALUES (?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT (id) DO UPDATE SET
@@ -296,7 +331,7 @@ func (s *Store) Children(ctx context.Context, parentID string) ([]Item, error) {
 
 // DeleteItem removes the item and, if it is a folder, everything inside it.
 func (s *Store) DeleteItem(ctx context.Context, id string) error {
-	_, err := s.q.ExecContext(ctx,
+	_, err := s.exec(ctx,
 		`WITH RECURSIVE subtree(id) AS (
 		   SELECT ?
 		   UNION ALL

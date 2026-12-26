@@ -26,7 +26,7 @@ type Pending struct {
 // given time. baseCTag is kept only the first time: later changes still build
 // on the version the first one started from.
 func (s *Store) MarkPending(ctx context.Context, id, baseCTag string, at time.Time) error {
-	_, err := s.q.ExecContext(ctx,
+	_, err := s.exec(ctx,
 		`INSERT INTO pending (item_id, base_ctag, revision, changed_ns)
 		 VALUES (?, ?, 1, ?)
 		 ON CONFLICT (item_id) DO UPDATE SET
@@ -82,7 +82,7 @@ func (s *Store) queryPending(ctx context.Context, where string, args ...any) ([]
 // file that changed again during its upload: what is left to send now builds
 // on the version that upload created.
 func (s *Store) RebasePending(ctx context.Context, id, baseCTag string) error {
-	_, err := s.q.ExecContext(ctx,
+	_, err := s.exec(ctx,
 		`UPDATE pending SET base_ctag = ? WHERE item_id = ?`, baseCTag, id)
 	if err != nil {
 		return fmt.Errorf("rebasing pending %s: %w", id, err)
@@ -93,7 +93,7 @@ func (s *Store) RebasePending(ctx context.Context, id, baseCTag string) error {
 // ClearPending records that the given revision of the file was uploaded. It
 // reports false, and keeps the file pending, if the file changed again since.
 func (s *Store) ClearPending(ctx context.Context, id string, revision int64) (bool, error) {
-	res, err := s.q.ExecContext(ctx,
+	res, err := s.exec(ctx,
 		`DELETE FROM pending WHERE item_id = ? AND revision = ?`, id, revision)
 	if err != nil {
 		return false, fmt.Errorf("clearing pending %s: %w", id, err)
@@ -109,7 +109,7 @@ func (s *Store) ClearPending(ctx context.Context, id string, revision int64) (bo
 // baseCTag. It is for a new file that changed again during its first upload,
 // when OneDrive gave it its real ID.
 func (s *Store) MovePending(ctx context.Context, id, newID, baseCTag string) error {
-	_, err := s.q.ExecContext(ctx,
+	_, err := s.exec(ctx,
 		`UPDATE pending SET item_id = ?, base_ctag = ? WHERE item_id = ?`, newID, baseCTag, id)
 	if err != nil {
 		return fmt.Errorf("moving pending %s: %w", id, err)
@@ -120,7 +120,7 @@ func (s *Store) MovePending(ctx context.Context, id, newID, baseCTag string) err
 // DropPending forgets the local change of a file that was deleted, whatever
 // its revision.
 func (s *Store) DropPending(ctx context.Context, id string) error {
-	if _, err := s.q.ExecContext(ctx, `DELETE FROM pending WHERE item_id = ?`, id); err != nil {
+	if _, err := s.exec(ctx, `DELETE FROM pending WHERE item_id = ?`, id); err != nil {
 		return fmt.Errorf("dropping pending %s: %w", id, err)
 	}
 	return nil

@@ -186,8 +186,13 @@ The connection string sets two SQLite pragmas:
 | Pragma | Why |
 | --- | --- |
 | `journal_mode(WAL)` | Write-ahead logging: readers keep working while a write is in progress. The daemon and the CLI will both open the database. |
-| `busy_timeout(5000)` | If another connection holds the lock, wait up to 5 seconds instead of failing immediately. |
+| `busy_timeout(5000)` | If another connection holds the lock, wait up to 5 seconds instead of failing immediately. This is for other processes; see below for goroutines. |
 
 `_txlock=immediate` makes every transaction take the write lock when it starts.
 A refresh reads first and writes later; without this, it would fail if the
 filesystem saved a change in between.
+
+**Writers queue.** SQLite allows one writer at a time but has no queue: those
+that wait retry now and then, and an unlucky one can fail after 5 seconds even
+if each transaction is short. So a `Store` hands out turns with a channel
+(`takeTurn`), whose blocked senders Go serves in order.
