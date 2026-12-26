@@ -20,7 +20,7 @@ and sends to OneDrive what is created, edited, renamed or deleted there.
 | `syncline whoami` | Works. |
 | `syncline ls [path]` | Works. Lists one OneDrive folder through Graph. |
 | `syncline mount` | Works, with changes in both directions. Ctrl+C unmounts. |
-| `syncline status` | New. Shows the progress of uploads and what is waiting. |
+| `syncline status` | Works. Shows the progress of uploads and what is waiting. |
 | `syncline service install` / `uninstall` | Works. Runs `mount` in the background from login (systemd). |
 
 ## Verified against the real account
@@ -67,6 +67,7 @@ files, 838 folders), not only in unit tests:
   renamed on Windows showed up in an open window without F5.
 - A conflict notification (2026-12-26, WSL2 with `dunst`, because WSL has no
   program to show them): it appeared after a real conflict on `test.txt`.
+- `syncline status` (2026-12-26, WSL2) showed the progress of a 300 MB upload.
 
 **Not verified yet:**
 
@@ -76,8 +77,6 @@ files, 838 folders), not only in unit tests:
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - The background service recovering after a crash.
 - Conflict notifications on Plasma.
-- `syncline status` during a real upload. Tested with a real D-Bus, but a fake
-  drive.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
