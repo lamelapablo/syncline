@@ -48,14 +48,16 @@ files, 838 folders), not only in unit tests:
 - Creating a folder, creating a file in it and moving the file to the parent
   folder, all from Dolphin (2026-12-25, WSL2). The mount and OneDrive ended up
   with the same contents.
+- A conflict (2026-12-25, WSL2): the same file was saved on Windows and, seconds
+  later, on Linux. The Windows version kept the name and the Linux one was
+  uploaded as `test (conflict 2026-12-25).txt`; nothing was lost.
 
 **Not verified yet:**
 
 - **Renaming in place, copying whole folders and deleting folders on the real
   OneDrive**, and what `PATCH` answers when the name is taken. Tested with real
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
-- **Conflict copies on the real OneDrive**, and whether `CreateFile` refuses a
-  taken name. Covered by tests with real FUSE mounts but a fake server.
+- Whether `CreateFile` refuses a taken name on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
 - Running for a long time with the background refresh picking up real
