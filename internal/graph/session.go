@@ -73,17 +73,17 @@ func (c *Client) startSession(ctx context.Context, path, conflictBehavior string
 // returns the resulting item. If an earlier call failed, it continues after
 // the last fragment that arrived.
 //
-// before is called ahead of each fragment, and last says whether that fragment
-// completes the file. If it returns an error, SendSession stops and returns
+// before is called ahead of each fragment: sent is how many bytes have arrived
+// so far, and last says whether that fragment completes the file. If it returns an error, SendSession stops and returns
 // it, and the file on OneDrive has not changed.
-func (c *Client) SendSession(ctx context.Context, uploadURL string, r io.ReaderAt, size int64, before func(last bool) error) (DriveItem, error) {
+func (c *Client) SendSession(ctx context.Context, uploadURL string, r io.ReaderAt, size int64, before func(sent int64, last bool) error) (DriveItem, error) {
 	offset, err := c.sessionOffset(ctx, uploadURL, size)
 	if err != nil {
 		return DriveItem{}, err
 	}
 	for failures := 0; ; {
 		n := min(fragmentSize, size-offset)
-		if err := before(offset+n == size); err != nil {
+		if err := before(offset, offset+n == size); err != nil {
 			return DriveItem{}, err
 		}
 		item, next, err := c.sendFragment(ctx, uploadURL, io.NewSectionReader(r, offset, n), offset, size)

@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 )
@@ -135,9 +136,13 @@ func TestSendSession(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := &sessionServer{t: t, size: size, fail: tt.fail}
+			var sent []int64
 			var lasts []bool
 			item, err := sessionClient().SendSession(context.Background(), srv.start(), bytes.NewReader(data), size,
-				func(last bool) error { lasts = append(lasts, last); return nil })
+				func(n int64, last bool) error {
+					sent, lasts = append(sent, n), append(lasts, last)
+					return nil
+				})
 			if err != nil {
 				t.Fatalf("SendSession() error = %v; requests %v", err, srv.requests)
 			}
@@ -145,7 +150,10 @@ func TestSendSession(t *testing.T) {
 				t.Errorf("item = %+v and %d bytes received, want the whole content intact", item, len(srv.received))
 			}
 			if !lasts[len(lasts)-1] || lasts[0] {
-				t.Errorf("before(last) calls = %v, want only the end marked as last", lasts)
+				t.Errorf("last = %v, want only the end marked", lasts)
+			}
+			if sent[0] != 0 || sent[len(sent)-1] != 2*fragmentSize || !slices.IsSorted(sent) {
+				t.Errorf("sent = %v, want what had arrived before each fragment", sent)
 			}
 		})
 	}
@@ -162,7 +170,7 @@ func TestSendSessionResumesLater(t *testing.T) {
 		return 0, false
 	}
 	uploadURL := srv.start()
-	ok := func(bool) error { return nil }
+	ok := func(int64, bool) error { return nil }
 
 	_, err := sessionClient().SendSession(context.Background(), uploadURL, bytes.NewReader(data), size, ok)
 	var apiErr *APIError
@@ -184,7 +192,7 @@ func TestSendSessionStops(t *testing.T) {
 	stop := errors.New("changed meanwhile")
 	srv := &sessionServer{t: t, size: size}
 	_, err := sessionClient().SendSession(context.Background(), srv.start(), bytes.NewReader(pattern(size)), size,
-		func(last bool) error {
+		func(_ int64, last bool) error {
 			if last {
 				return stop
 			}
@@ -210,7 +218,7 @@ func TestSendSessionFinalErrors(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			srv := &sessionServer{t: t, size: 10, fail: func(int) (int, bool) { return tt.status, false }}
 			_, err := sessionClient().SendSession(context.Background(), srv.start(), bytes.NewReader(pattern(10)), 10,
-				func(bool) error { return nil })
+				func(int64, bool) error { return nil })
 			if !tt.check(err) || srv.puts != 1 {
 				t.Errorf("error = %v after %d attempts, want status %d reported without retrying", err, srv.puts, tt.status)
 			}

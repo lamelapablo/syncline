@@ -36,7 +36,7 @@ type Remote interface {
 
 	StartReplace(ctx context.Context, id string) (uploadURL string, err error)
 	StartCreate(ctx context.Context, parentID, name string) (uploadURL string, err error)
-	SendSession(ctx context.Context, uploadURL string, r io.ReaderAt, size int64, before func(last bool) error) (graph.DriveItem, error)
+	SendSession(ctx context.Context, uploadURL string, r io.ReaderAt, size int64, before func(sent int64, last bool) error) (graph.DriveItem, error)
 	CancelSession(ctx context.Context, uploadURL string) error
 
 	SetModTime(ctx context.Context, id, cTag string, date time.Time) (graph.DriveItem, error)
@@ -57,6 +57,8 @@ type Uploader struct {
 	// sessions are the unfinished uploads of large files, by item ID. Only
 	// Push(Large) uses it.
 	sessions map[string]session
+
+	progress progress
 }
 
 // Conflict describes a file of which both versions were kept.
@@ -167,6 +169,8 @@ func (u *Uploader) push(ctx context.Context, p state.Pending, class Size) error 
 		return err
 	}
 	defer u.Edits.end(j)
+	u.progress.set(j, 0)
+	defer u.progress.remove(j)
 
 	// A conflict found at the end of an upload means deciding again.
 	for {
@@ -283,7 +287,8 @@ func (u *Uploader) sendFile(ctx context.Context, j *job, parentID, name string) 
 // From then on j.commit is locked.
 func (u *Uploader) sendLarge(ctx context.Context, j *job, purpose string, start func() (string, error), lastCheck func() error) (graph.DriveItem, error) {
 	id := j.p.ItemID
-	before := func(last bool) error {
+	before := func(sent int64, last bool) error {
+		u.progress.set(j, sent)
 		if last {
 			j.commit.lock()
 		}

@@ -68,7 +68,7 @@ func (d *fakeDrive) CancelSession(_ context.Context, uploadURL string) error {
 	return nil
 }
 
-func (d *fakeDrive) SendSession(ctx context.Context, uploadURL string, r io.ReaderAt, size int64, before func(bool) error) (graph.DriveItem, error) {
+func (d *fakeDrive) SendSession(ctx context.Context, uploadURL string, r io.ReaderAt, size int64, before func(int64, bool) error) (graph.DriveItem, error) {
 	s := d.sessions[uploadURL]
 	if s == nil {
 		return graph.DriveItem{}, graph.ErrSessionExpired
@@ -76,7 +76,7 @@ func (d *fakeDrive) SendSession(ctx context.Context, uploadURL string, r io.Read
 	for {
 		offset := int64(len(s.data))
 		n := min(4, size-offset)
-		if err := before(offset+n == size); err != nil {
+		if err := before(offset, offset+n == size); err != nil {
 			return graph.DriveItem{}, err
 		}
 		d.fragments++

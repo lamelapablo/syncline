@@ -149,11 +149,11 @@ func (f *fakeRemote) StartReplace(_ context.Context, id string) (string, error) 
 
 func (f *fakeRemote) CancelSession(context.Context, string) error { return nil }
 
-func (f *fakeRemote) SendSession(ctx context.Context, uploadURL string, r io.ReaderAt, size int64, before func(bool) error) (graph.DriveItem, error) {
+func (f *fakeRemote) SendSession(ctx context.Context, uploadURL string, r io.ReaderAt, size int64, before func(int64, bool) error) (graph.DriveItem, error) {
 	f.mu.Lock()
 	gate := f.largeGate
 	f.mu.Unlock()
-	if err := before(false); err != nil {
+	if err := before(0, false); err != nil {
 		return graph.DriveItem{}, err
 	}
 	if gate != nil {
@@ -163,7 +163,7 @@ func (f *fakeRemote) SendSession(ctx context.Context, uploadURL string, r io.Rea
 			return graph.DriveItem{}, ctx.Err()
 		}
 	}
-	if err := before(true); err != nil {
+	if err := before(size/2, true); err != nil {
 		return graph.DriveItem{}, err
 	}
 	content := io.NewSectionReader(r, 0, size)
