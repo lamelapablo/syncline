@@ -58,6 +58,9 @@ files, 838 folders), not only in unit tests:
   OneDrive**, and what `PATCH` answers when the name is taken. Tested with real
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
+- **Upload sessions** (files over 10 MiB) on the real OneDrive. A 300 MB file was
+  copied through a FUSE mount and arrived intact, but at a fake server that
+  does not check the protocol; the protocol has its own tests.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
 - Running for a long time with the background refresh picking up real
@@ -66,12 +69,17 @@ files, 838 folders), not only in unit tests:
 
 ## Known limitations
 
-- **Files over 250 MB** can be read but not created or edited.
+- **An unfinished large upload starts over** if Syncline is restarted, and on
+  Ctrl+C it only gets 30 seconds to finish. It stays pending meanwhile.
+- **No progress output for uploads** either.
 - **Renaming, deleting and creating folders need a connection.**
 - OneDrive ignores case in names and Linux does not: creating `Notes.txt` next
   to `notes.txt` ends in a conflict copy.
 - Changing only a file's date is accepted but not sent to OneDrive, and after
   an upload the date becomes OneDrive's.
+  So an editor that keeps the file open may warn
+  that it changed on disk a few seconds after each save (seen with vim).
+  Fix: send the local date to OneDrive (`fileSystemInfo`).
 - **Shared-folder shortcuts** (`remoteItem`, folders shared with you and
   added to your OneDrive) are not shown: they are not part of the drive's
   delta.
@@ -102,8 +110,8 @@ Design decisions:
 3. **Conflicts.** Decided: keep both. If the file changed on OneDrive (new
    cTag) while it was being edited locally, the remote one keeps its name and
    the local one is uploaded as `name (conflict YYYY-MM-DD).ext`.
-4. **Large files.** Graph accepts simple uploads only up to 250 MB; larger
-   files need an *upload session* sent in chunks.
+4. **Large files.** Over 10 MiB they go in an *upload session*, in fragments, so a
+   failure does not start them over. Graph requires it from 250 MB.
 5. **Renames and deletes** map to Graph `PATCH` (new name or parent) and
    `DELETE`; deletes go to OneDrive's recycle bin, so they can be undone on
    the web.
@@ -114,7 +122,7 @@ Suggested order, each with TDD and its own commit:
    (`CreateFile`, `ReplaceFile`, `CreateFolder`, `Move`, `Delete`), but tested
    only against a fake server. To check on the
    real service: what `Move` does when the name is taken.
-2. `graph`: upload sessions for files over 250 MB.
+2. ~~Upload sessions for large files.~~ Done; to check on the real service.
 3. ~~`state`: record of pending uploads (migration 3).~~ Done.
 4. ~~Edit existing files: `edits` (working copies, upload, conflicts), `fusefs`
    and `mount`.~~ Done.

@@ -108,7 +108,7 @@ func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs
 // child returns the inode for it, an entry of this folder, and describes it
 // in out.
 func (n *node) child(ctx context.Context, it state.Item, out *fuse.EntryOut) *fs.Inode {
-	n.fsys.fillAttr(it, &out.Attr)
+	n.fsys.fillAttr(ctx, it, &out.Attr)
 	child := &node{fsys: n.fsys, id: it.ID}
 	return n.NewInode(ctx, child, fs.StableAttr{Mode: fileType(it), Ino: n.fsys.inode(it.ID)})
 }
@@ -120,6 +120,14 @@ func (n *node) itemID() string {
 		return n.id
 	}
 	return n.fsys.Edits.Resolve(n.id)
+}
+
+// item returns the item's current metadata.
+func (n *node) item(ctx context.Context) (state.Item, error) {
+	if n.fsys.Edits == nil {
+		return n.fsys.State.Item(ctx, n.id)
+	}
+	return n.fsys.Edits.Item(ctx, n.id)
 }
 
 // Readdir lists this folder.
@@ -137,14 +145,14 @@ func (n *node) Readdir(ctx context.Context) (fs.DirStream, syscall.Errno) {
 
 // Getattr reports size, dates and permissions.
 func (n *node) Getattr(ctx context.Context, _ fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
-	it, err := n.fsys.State.Item(ctx, n.itemID())
+	it, err := n.item(ctx)
 	if errors.Is(err, state.ErrNotFound) {
 		return syscall.ENOENT // deleted on OneDrive since the kernel looked it up
 	}
 	if err != nil {
 		return n.fail("getattr", err)
 	}
-	n.fsys.fillAttr(it, &out.Attr)
+	n.fsys.fillAttr(ctx, it, &out.Attr)
 	return fs.OK
 }
 
@@ -185,7 +193,7 @@ func (n *node) openRead(ctx context.Context) (fs.FileHandle, error) {
 			return &readHandle{f}, nil
 		}
 	}
-	it, err := n.fsys.State.Item(ctx, n.itemID())
+	it, err := n.item(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -221,6 +229,9 @@ func (n *node) fail(op string, err error) syscall.Errno {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return syscall.EINTR
 	}
+	if errors.Is(err, syscall.ENOSPC) {
+		return syscall.ENOSPC // the local disk is full; the program should say so
+	}
 	for _, known := range errnos {
 		if errors.Is(err, known.err) {
 			return known.errno
@@ -237,12 +248,12 @@ func (f *FS) logger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }
 
-// fillAttr describes it. A working copy's size and date win over OneDrive's.
-func (f *FS) fillAttr(it state.Item, out *fuse.Attr) {
+// fillAttr describes it, or its latest version if it changed meanwhile. A working copy's size and date win over OneDrive's.
+func (f *FS) fillAttr(ctx context.Context, it state.Item, out *fuse.Attr) {
 	if f.Edits != nil {
-		if info, ok := f.Edits.Stat(it.ID); ok {
-			it.Size, it.ModTime = info.Size(), info.ModTime()
-		}
+		if current, err := f.Edits.Item(ctx, it.ID); err == nil {
+			it = current
+		} // else it was deleted a moment ago: describe what it was
 	}
 	out.Mode = fileType(it) | 0o644
 	if it.IsFolder {

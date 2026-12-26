@@ -29,6 +29,7 @@ type fakeRemote struct {
 
 	uploads   int
 	created   int
+	largeGate chan struct{} // if set, large uploads wait for it to close
 	uploadErr error
 }
 

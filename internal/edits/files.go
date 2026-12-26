@@ -396,6 +396,7 @@ func (e *Edits) replace(ctx context.Context, id string, target state.Item) error
 	}
 	delete(e.copies, id)
 	wc.id, wc.item, wc.base, wc.pending = target.ID, target, base, true
+	e.countChange(wc)
 	e.copies[target.ID] = wc
 	e.changeID(id, target.ID)
 	return os.Remove(e.path(id))

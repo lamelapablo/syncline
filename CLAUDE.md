@@ -170,7 +170,7 @@ and removed; it remains in the git history.
    from `/delta` in the background.~~ Done. Known gap: shared-folder
    shortcuts (`remoteItem`) are not shown.
 4. Writes: create, edit, rename and delete through the mount, uploaded to
-   OneDrive (upload sessions for files over 250 MB), with conflict handling.
+   OneDrive (upload sessions for files over 10 MiB), with conflict handling.
 5. Offline and cache control: "always keep on this device", "free up space",
    and a cache size limit.
 6. Daemon: systemd user service that mounts at login, with a D-Bus API.

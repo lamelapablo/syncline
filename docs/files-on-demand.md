@@ -159,7 +159,7 @@ flowchart TD
 - **Never uploaded half written.** Files open for writing are skipped.
 - **Saved during its own upload:** the revision no longer matches, so the file
   stays pending, now based on the version just uploaded.
-- **Uploads and refreshes take turns** in one goroutine. A listing fetched
+- **Uploads and refreshes take turns** (`Edits.structure`). A listing fetched
   before an upload and applied after it would bring back the old version.
 - **Files deleted on OneDrive** keep their row in the state while they have
   unsent changes, because the upload needs their name and folder.
@@ -170,6 +170,28 @@ flowchart TD
 - **An interrupted record:** if Syncline is killed right after an upload and
   before recording it, the next run sees its own upload as a conflict and
   makes an extra copy. Nothing is lost.
+
+### Large files
+
+Files over 10 MiB are sent in fragments, in a goroutine of their own, so that
+small files, renames and refreshes do not wait for them.
+
+```mermaid
+flowchart TD
+    start["session of an earlier attempt<br/>with this content, or a new one"] --> changed{"changed or deleted<br/>here meanwhile?"}
+    changed -->|yes| cancel["cancel; the next Push<br/>sends what it is now"]
+    changed -->|no| last{"last fragment?"}
+    last -->|no| send["send it"] --> changed
+    last -->|yes| lock["lock structure;<br/>compare the cTag again"]
+    lock -->|same| finish["send it and record it"]
+    lock -->|"another one"| conflict["cancel; upload as<br/>a conflict copy"]
+    send -->|"no connection"| retry["stays pending; the next Push<br/>continues where it was"]
+```
+
+- OneDrive does not change until the last fragment arrives, so half a file is
+  never visible there.
+- Sessions live in memory: after restarting Syncline, an unfinished upload
+  starts over. Its URL works without a token, so it is not written to disk.
 
 ## Creating, renaming and deleting
 

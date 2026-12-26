@@ -68,6 +68,7 @@ type Edits struct {
 	copies   map[string]*workingCopy
 	renamed  map[string]string // old ID → newer ID; see Resolve
 	original map[string]string // current ID → first ID; see OriginalID
+	changes  int               // changes made so far to any file
 }
 
 // workingCopy is the local version of one file.
@@ -78,6 +79,8 @@ type workingCopy struct {
 	writers int        // handles open for writing
 	pending bool       // has changes OneDrive does not have
 	dropped bool       // the file was deleted; only open handles use it
+	changes int        // identifies its latest change; see countChange
+	sending bool       // an upload is under way
 }
 
 // DefaultDir returns the folder for working copies next to the state database
@@ -198,16 +201,25 @@ func (e *Edits) cleanUp(keep map[string]bool) error {
 	return nil
 }
 
-// Stat describes the item's working copy. It returns false if there is none.
-func (e *Edits) Stat(id string) (os.FileInfo, bool) {
+// Item returns what is known about the item: the state's record, with the size
+// and date of its working copy if it has one.
+//
+// Both are read under one lock. In two steps, an upload that finished in
+// between would leave a new file with the size it was created with: zero.
+func (e *Edits) Item(ctx context.Context, id string) (state.Item, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	id = e.resolve(id)
-	if e.copies[id] == nil {
-		return nil, false
+	item, err := e.cfg.State.Item(ctx, id)
+	if err != nil || e.copies[id] == nil {
+		return item, err
 	}
 	info, err := os.Stat(e.path(id))
-	return info, err == nil
+	if err != nil {
+		return state.Item{}, err
+	}
+	item.Size, item.ModTime = info.Size(), info.ModTime()
+	return item, nil
 }
 
 // OpenRead opens the item's working copy for reading. It returns nil if there
@@ -249,7 +261,7 @@ func (e *Edits) OpenWrite(ctx context.Context, id string) (h *Handle, err error)
 		if h, err := e.openExisting(id); h != nil || err != nil {
 			return h, err
 		}
-		h, err = e.openFromCache(ctx, e.Resolve(id))
+		h, err = e.openFromCache(ctx, id)
 		// An upload or a refresh that ends right now replaces the cached
 		// version we were about to copy. The next attempt sees the new one.
 		if !errors.Is(err, errVersionChanged) && !errors.Is(err, fs.ErrNotExist) {
@@ -262,11 +274,12 @@ func (e *Edits) OpenWrite(ctx context.Context, id string) (h *Handle, err error)
 // openFromCache makes a working copy from the item's cached content and opens
 // it.
 func (e *Edits) openFromCache(ctx context.Context, id string) (*Handle, error) {
-	item, err := e.cfg.State.Item(ctx, id)
+	item, err := e.Item(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if item.Size > graph.MaxSimpleUpload {
+	id = item.ID // the current one
+	if item.Size > graph.MaxFileSize {
 		return nil, graph.ErrTooLarge
 	}
 	// Downloading and copying can be slow, so they happen without the lock.
@@ -377,7 +390,16 @@ func (e *Edits) markChanged(wc *workingCopy) error {
 		return err
 	}
 	wc.pending = true
+	e.countChange(wc)
 	return nil
+}
+
+// countChange gives the working copy's latest change a number no other change
+// has had, so that an upload can tell whether its content is still current.
+// e.mu must be held.
+func (e *Edits) countChange(wc *workingCopy) {
+	e.changes++
+	wc.changes = e.changes
 }
 
 // release drops one writer, and the working copy if nothing needs it.
@@ -422,7 +444,7 @@ func (h *Handle) Sync() error {
 
 // WriteAt writes p at offset off.
 func (h *Handle) WriteAt(p []byte, off int64) (int, error) {
-	if off+int64(len(p)) > graph.MaxSimpleUpload {
+	if off+int64(len(p)) > graph.MaxFileSize {
 		return 0, graph.ErrTooLarge
 	}
 	if err := h.beforeChange(); err != nil {
@@ -433,7 +455,7 @@ func (h *Handle) WriteAt(p []byte, off int64) (int, error) {
 
 // Truncate changes the size of the file.
 func (h *Handle) Truncate(size int64) error {
-	if size > graph.MaxSimpleUpload {
+	if size > graph.MaxFileSize {
 		return graph.ErrTooLarge
 	}
 	if err := h.beforeChange(); err != nil {

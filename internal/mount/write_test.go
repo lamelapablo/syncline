@@ -28,7 +28,7 @@ func (f *fakeRemote) Item(_ context.Context, id string) (graph.DriveItem, error)
 		return graph.DriveItem{}, f.uploadErr
 	}
 	for _, it := range f.result.Items {
-		if it.ID == id {
+		if it.ID == id && it.Deleted == nil {
 			return it, nil
 		}
 	}
@@ -118,6 +118,44 @@ func (f *fakeRemote) content(id string) string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.contents[id]
+}
+
+// Upload sessions: the URL is what to do, and the bytes stay in the session.
+
+func (f *fakeRemote) StartCreate(_ context.Context, parent, name string) (string, error) {
+	return "create/" + parent + "/" + name, nil
+}
+
+func (f *fakeRemote) StartReplace(_ context.Context, id string) (string, error) {
+	return "replace/" + id, nil
+}
+
+func (f *fakeRemote) CancelSession(context.Context, string) error { return nil }
+
+func (f *fakeRemote) SendSession(ctx context.Context, uploadURL string, r io.ReaderAt, size int64, before func(bool) error) (graph.DriveItem, error) {
+	f.mu.Lock()
+	gate := f.largeGate
+	f.mu.Unlock()
+	if err := before(false); err != nil {
+		return graph.DriveItem{}, err
+	}
+	if gate != nil {
+		select {
+		case <-gate:
+		case <-ctx.Done():
+			return graph.DriveItem{}, ctx.Err()
+		}
+	}
+	if err := before(true); err != nil {
+		return graph.DriveItem{}, err
+	}
+	content := io.NewSectionReader(r, 0, size)
+	op, target, _ := strings.Cut(uploadURL, "/")
+	if op == "replace" {
+		return f.ReplaceFile(ctx, target, content, size)
+	}
+	parent, name, _ := strings.Cut(target, "/")
+	return f.CreateFile(ctx, parent, name, content, size)
 }
 
 // tree lists the drive's files as "folder/name" → content; folders end in "/".
@@ -268,7 +306,7 @@ func TestWriteOverLimitIsRejected(t *testing.T) {
 	ts := newWritableService(t, time.Hour)
 	ts.start(t)
 	path := filepath.Join(ts.dir, "a.txt")
-	if err := os.Truncate(path, graph.MaxSimpleUpload+1); !errors.Is(err, syscall.EFBIG) {
+	if err := os.Truncate(path, graph.MaxFileSize+1); !errors.Is(err, syscall.EFBIG) {
 		t.Errorf("growing over the limit: error = %v, want EFBIG", err)
 	}
 	if got := readString(t, path); got != "hello" {
@@ -300,9 +338,9 @@ func TestRunFollowsPrograms(t *testing.T) {
 		{"save through a temporary file", "", `printf saved > .a.tmp && mv -f .a.tmp a.txt`,
 			map[string]string{"a.txt": "saved"}},
 		{"sed -i", "sed", `sed -i s/saved/edited/ a.txt`, map[string]string{"a.txt": "edited"}},
-		{"vim", "vim", `vim -u NONE -N -es -c 'set swapfile noeol nofixeol' -c 's/edited/from vim/' -c 'x' a.txt </dev/null`,
+		{"vim", "vim", `vim -u NONE -i NONE -N -es -c 'set swapfile noeol nofixeol' -c 's/edited/from vim/' -c 'x' a.txt </dev/null`,
 			map[string]string{"a.txt": "from vim"}},
-		{"vim with a backup", "vim", `vim -u NONE -N -es -c 'set backup backupskip= backupcopy=no noeol nofixeol' -c 's/vim/VIM/' -c 'x' a.txt </dev/null`,
+		{"vim with a backup", "vim", `vim -u NONE -i NONE -N -es -c 'set backup backupskip= backupcopy=no noeol nofixeol' -c 's/vim/VIM/' -c 'x' a.txt </dev/null`,
 			map[string]string{"a.txt": "from VIM", "a.txt~": "from vim"}},
 	}
 	for _, delay := range []time.Duration{0, 60 * time.Millisecond} {
@@ -315,6 +353,17 @@ func TestRunFollowsPrograms(t *testing.T) {
 					if _, err := exec.LookPath(step.needs); err != nil {
 						continue
 					}
+				}
+				if step.needs == "vim" {
+					// The file's date changes when its upload is recorded, and
+					// vim does not save a file that changed since it read it.
+					eventually(t, func() error {
+						waiting, err := ts.svc.State.AllPending(context.Background())
+						if err == nil && len(waiting) > 0 {
+							err = fmt.Errorf("still waiting to be uploaded: %v", waiting)
+						}
+						return err
+					})
 				}
 				// Not cmd.Dir: the new process would enter the mount before this
 				// one, which serves it, is free to answer, and both would hang.
@@ -417,4 +466,53 @@ func TestRefusedOperations(t *testing.T) {
 	if err := syscall.Statfs(ts.dir, &st); err != nil || st.Bavail == 0 {
 		t.Errorf("free space = %d, %v; want the local disk's", st.Bavail, err)
 	}
+}
+
+func TestLargeUploadDoesNotBlockTheRest(t *testing.T) {
+	requireFUSE(t)
+	ts := newWritableService(t, 0)
+	ts.svc.Uploader.LargeFile = 100
+	gate := make(chan struct{})
+	ts.remote.mu.Lock()
+	ts.remote.largeGate = gate
+	ts.remote.mu.Unlock()
+	ts.start(t)
+	at := func(name string) string { return filepath.Join(ts.dir, name) }
+	large := strings.Repeat("0123456789", 100)
+	if err := os.WriteFile(at("large"), []byte(large), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond) // its upload starts, and waits at the gate
+
+	// Meanwhile: a small upload, a folder, a rename and a change on OneDrive.
+	if err := os.WriteFile(at("small"), []byte("s"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(at("dir"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(at("a.txt"), at("dir/a.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ts.remote.CreateFile(context.Background(), "root", "from-windows", strings.NewReader("w"), 1); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, func() error {
+		if got := ts.remote.tree(); got["small"] != "s" || got["dir/a.txt"] != "hello" {
+			return fmt.Errorf("OneDrive = %q, want the small changes there", got)
+		}
+		_, err := os.Stat(at("from-windows"))
+		return err
+	})
+	if _, ok := ts.remote.tree()["large"]; ok {
+		t.Fatal("the large file was uploaded before the gate opened; the test proves nothing")
+	}
+
+	close(gate)
+	eventually(t, func() error {
+		if ts.remote.tree()["large"] != large {
+			return errors.New("the large file did not arrive")
+		}
+		return nil
+	})
 }

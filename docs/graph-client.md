@@ -286,6 +286,38 @@ flowchart TD
   keeps ownership of the reader: `io.NopCloser` stops the HTTP client from
   closing it.
 
+## Uploading a large file (`session.go`)
+
+An *upload session* ([`session.go`](../internal/graph/session.go)) sends a file
+in fragments of 10 MiB (Graph requires a multiple of 320 KiB). It has no 250 MB
+limit, and a failure only repeats one fragment.
+
+```mermaid
+sequenceDiagram
+    participant S as Syncline
+    participant API as graph.microsoft.com
+    participant Up as Upload host
+
+    S->>API: POST .../createUploadSession<br/>Authorization: Bearer token
+    API-->>S: uploadUrl
+    S->>Up: GET uploadUrl (no token)
+    Up-->>S: nextExpectedRanges: ["0-"]
+    S->>Up: PUT bytes 0-10485759/25000000
+    Up-->>S: 202, nextExpectedRanges: ["10485760-"]
+    S-xUp: PUT fails (503, lost connection...)
+    S->>Up: GET uploadUrl: what is missing?
+    S->>Up: PUT the rest
+    Up-->>S: 201 + DriveItem
+```
+
+- `StartCreate` and `StartReplace` open the session; `SendSession` sends the
+  content, or continues it; `CancelSession` discards it.
+- The upload URL needs no token, so it never gets one, and the URL is removed
+  from error messages: whoever reads it in a log could use it.
+- `SendSession` calls `before(last)` ahead of each fragment, so the caller can
+  stop until the very end.
+- It takes an `io.ReaderAt`, not an `io.Reader`, to be able to go back.
+
 ## Changing items (`items.go`)
 
 These functions ([`items.go`](../internal/graph/items.go)) change the drive

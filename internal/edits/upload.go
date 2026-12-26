@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lamelapablo/syncline/internal/graph"
@@ -22,30 +23,112 @@ const DefaultDelay = 2 * time.Second
 // maxConflictNames limits how many names are tried for a conflict copy.
 const maxConflictNames = 100
 
+// DefaultLargeFile is the size, in bytes, over which files are sent in
+// fragments, so that a failed upload can continue where it was.
+const DefaultLargeFile = 10 << 20
+
 // Remote is the part of OneDrive an Uploader needs. *graph.Client implements
 // it.
 type Remote interface {
 	Drive
 	ReplaceFile(ctx context.Context, id string, r io.Reader, size int64) (graph.DriveItem, error)
 	CreateFile(ctx context.Context, parentID, name string, r io.Reader, size int64) (graph.DriveItem, error)
+
+	StartReplace(ctx context.Context, id string) (uploadURL string, err error)
+	StartCreate(ctx context.Context, parentID, name string) (uploadURL string, err error)
+	SendSession(ctx context.Context, uploadURL string, r io.ReaderAt, size int64, before func(last bool) error) (graph.DriveItem, error)
+	CancelSession(ctx context.Context, uploadURL string) error
 }
 
-// Uploader sends local changes to OneDrive.
-//
-// Push must not run at the same time as a metadata refresh: a listing fetched
-// before an upload and applied after it would bring back the old version.
+// Uploader sends local changes to OneDrive. Create one with a literal; it
+// must not be copied after its first use.
 type Uploader struct {
-	Edits  *Edits
-	Remote Remote
-	Delay  time.Duration
+	Edits     *Edits
+	Remote    Remote
+	Delay     time.Duration
+	LargeFile int64 // DefaultLargeFile if zero
+
+	// sessions are the unfinished uploads of large files, by item ID. Only
+	// Push(Large) uses it.
+	sessions map[string]session
 }
 
-// Push uploads every change that is at least Delay old and whose file is not
-// open for writing. One failed upload does not stop the others; what failed
-// stays pending for the next Push.
-func (u *Uploader) Push(ctx context.Context) error {
+// session is an upload that can be continued.
+type session struct {
+	of  string // what is being uploaded; see job.describe
+	url string
+}
+
+// Size is a class of files that are uploaded together.
+type Size int
+
+// Small files are sent whole and Large ones in fragments. Each class has its
+// own Push, so that a small file does not wait hours for a large one.
+const (
+	Small Size = iota
+	Large
+)
+
+// Reasons to stop an upload before it changes anything on OneDrive.
+var (
+	errOutdated = errors.New("the file changed here during the upload")
+	errConflict = errors.New("the file changed on OneDrive during the upload")
+)
+
+// job is one change being uploaded.
+type job struct {
+	p       state.Pending
+	item    state.Item
+	wc      *workingCopy
+	changes int // wc.changes when it started
+	file    *os.File
+	size    int64
+	large   bool
+	commit  *commitLock
+}
+
+// commitLock holds Edits.structure from the moment OneDrive changes until the
+// state says so. A refresh in between would bring back the old version, and
+// for a large file, holding it during the whole upload would stop refreshes
+// for hours.
+type commitLock struct {
+	mu     *sync.Mutex
+	locked bool
+}
+
+func (c *commitLock) lock() {
+	if !c.locked {
+		c.mu.Lock()
+		c.locked = true
+	}
+}
+
+func (c *commitLock) unlock() {
+	if c.locked {
+		c.mu.Unlock()
+		c.locked = false
+	}
+}
+
+// Push uploads every change of the given class that is at least Delay old and
+// whose file is not open for writing. One failed upload does not stop the
+// others; what failed stays pending for the next Push.
+//
+// Calls for different classes may run at the same time, but not two for the
+// same one.
+func (u *Uploader) Push(ctx context.Context, class Size) error {
+	return u.pushDue(ctx, class, u.Delay)
+}
+
+// PushAll uploads every change without waiting for Delay. No other Push may
+// be running.
+func (u *Uploader) PushAll(ctx context.Context) error {
+	return errors.Join(u.pushDue(ctx, Small, 0), u.pushDue(ctx, Large, 0))
+}
+
+func (u *Uploader) pushDue(ctx context.Context, class Size, delay time.Duration) error {
 	cfg := u.Edits.cfg
-	due, err := cfg.State.PendingUploads(ctx, cfg.Now().Add(-u.Delay))
+	due, err := cfg.State.PendingUploads(ctx, cfg.Now().Add(-delay))
 	if err != nil {
 		return err
 	}
@@ -55,65 +138,189 @@ func (u *Uploader) Push(ctx context.Context) error {
 			errs = append(errs, ctx.Err())
 			break
 		}
-		if err := u.push(ctx, p); err != nil {
+		if err := u.push(ctx, p, class); err != nil {
 			errs = append(errs, fmt.Errorf("uploading %s: %w", p.ItemID, err))
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// push uploads one change. If the file on OneDrive is not the version the
-// change was based on, both versions are kept.
-func (u *Uploader) push(ctx context.Context, p state.Pending) error {
-	f, err := u.Edits.openIdle(p.ItemID)
-	if f == nil || err != nil {
+// push uploads one change, if it is of the given class.
+func (u *Uploader) push(ctx context.Context, p state.Pending, class Size) error {
+	j, err := u.begin(ctx, p, class)
+	if j == nil || err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }() // only read from
-	info, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	size := info.Size()
-	item, err := u.Edits.cfg.State.Item(ctx, p.ItemID)
-	if errors.Is(err, state.ErrNotFound) {
-		return nil // deleted here a moment ago
-	}
-	if err != nil {
-		return err
-	}
-	if localOnly(item.Name) {
-		return nil
-	}
-	// A new reader for every attempt, always from the start.
-	content := func() io.Reader { return io.NewSectionReader(f, 0, size) }
+	defer u.Edits.end(j)
 
-	if isLocal(p.ItemID) {
-		return u.pushNew(ctx, p, item, nil, content, size)
+	// A conflict found at the end of an upload means deciding again.
+	for {
+		err = u.send(ctx, j)
+		j.commit.unlock()
+		if !errors.Is(err, errConflict) {
+			break
+		}
 	}
-	remote, err := u.Remote.Item(ctx, p.ItemID)
-	switch {
-	case hasStatus(err, http.StatusNotFound):
-		return u.pushNew(ctx, p, item, nil, content, size)
-	case err != nil:
-		return err
-	case remote.CTag != p.BaseCTag:
-		return u.pushNew(ctx, p, item, &remote, content, size)
+	if errors.Is(err, errOutdated) {
+		return nil // still pending: the next Push sends what it is now
 	}
-
-	uploaded, err := u.Remote.ReplaceFile(ctx, p.ItemID, content(), size)
-	if err != nil {
-		return err
-	}
-	return u.Edits.finishReplace(p, uploaded)
+	return err
 }
 
-// pushNew uploads the local version of item as a new file. remote is the
-// version on OneDrive it conflicts with, or nil if OneDrive does not have the
-// file: it was created here, or deleted there.
-func (u *Uploader) pushNew(ctx context.Context, p state.Pending, item state.Item, remote *graph.DriveItem, content func() io.Reader, size int64) error {
+// begin prepares the upload of p. It returns nil if there is nothing to do now.
+func (u *Uploader) begin(ctx context.Context, p state.Pending, class Size) (*job, error) {
+	limit := u.LargeFile
+	if limit == 0 {
+		limit = DefaultLargeFile
+	}
+	item, err := u.Edits.cfg.State.Item(ctx, p.ItemID)
+	if errors.Is(err, state.ErrNotFound) {
+		return nil, nil // deleted here a moment ago
+	}
+	if err != nil {
+		return nil, err
+	}
+	if localOnly(item.Name) {
+		return nil, nil
+	}
+	return u.Edits.openIdle(p, item, class, limit)
+}
+
+// send uploads the change. If the file on OneDrive is not the version the
+// change was based on, both versions are kept.
+func (u *Uploader) send(ctx context.Context, j *job) error {
+	if !j.large {
+		j.commit.lock()
+		// Waiting for the lock takes a while if a rename or a deletion has
+		// it, and that may be of this very file.
+		if !u.Edits.unchanged(j) {
+			return errOutdated
+		}
+	}
+	if isLocal(j.p.ItemID) {
+		return u.sendNew(ctx, j, nil)
+	}
+	remote, err := u.Remote.Item(ctx, j.p.ItemID)
+	switch {
+	case hasStatus(err, http.StatusNotFound):
+		return u.sendNew(ctx, j, nil)
+	case err != nil:
+		return err
+	case remote.CTag != j.p.BaseCTag:
+		return u.sendNew(ctx, j, &remote)
+	}
+
+	uploaded, err := u.sendReplacement(ctx, j)
+	if err != nil {
+		return err
+	}
+	return u.Edits.finishReplace(j.p, uploaded)
+}
+
+// sendReplacement uploads the change as a new version of its file.
+func (u *Uploader) sendReplacement(ctx context.Context, j *job) (graph.DriveItem, error) {
+	if !j.large {
+		return u.Remote.ReplaceFile(ctx, j.p.ItemID, j.content(), j.size)
+	}
+	start := func() (string, error) { return u.Remote.StartReplace(ctx, j.p.ItemID) }
+	return u.sendLarge(ctx, j, "replace", start, func() error {
+		// A long time may have passed since the check in send.
+		remote, err := u.Remote.Item(ctx, j.p.ItemID)
+		if hasStatus(err, http.StatusNotFound) || err == nil && remote.CTag != j.p.BaseCTag {
+			return errConflict
+		}
+		return err
+	})
+}
+
+// sendFile uploads the content as a new file.
+func (u *Uploader) sendFile(ctx context.Context, j *job, parentID, name string) (graph.DriveItem, error) {
+	if !j.large {
+		return u.Remote.CreateFile(ctx, parentID, name, j.content(), j.size)
+	}
+	start := func() (string, error) { return u.Remote.StartCreate(ctx, parentID, name) }
+	return u.sendLarge(ctx, j, "create "+parentID+"/"+name, start, func() error { return nil })
+}
+
+// sendLarge uploads the content in fragments, continuing an earlier attempt
+// at the same upload if there is one. purpose tells uploads of the same
+// content apart. lastCheck runs before the fragment that completes the file.
+// From then on j.commit is locked.
+func (u *Uploader) sendLarge(ctx context.Context, j *job, purpose string, start func() (string, error), lastCheck func() error) (graph.DriveItem, error) {
+	id := j.p.ItemID
+	before := func(last bool) error {
+		if last {
+			j.commit.lock()
+		}
+		if !u.Edits.unchanged(j) {
+			return errOutdated
+		}
+		if last {
+			return lastCheck()
+		}
+		return nil
+	}
+
+	of := j.describe(purpose)
+	if s, ok := u.sessions[id]; ok && s.of == of {
+		item, err := u.Remote.SendSession(ctx, s.url, j.file, j.size, before)
+		if !errors.Is(err, graph.ErrSessionExpired) {
+			return item, u.sessionEnded(ctx, id, err)
+		}
+		delete(u.sessions, id)
+	} else if ok {
+		u.cancel(ctx, id)
+	}
+
+	uploadURL, err := start()
+	if err != nil {
+		return graph.DriveItem{}, err
+	}
+	if u.sessions == nil {
+		u.sessions = make(map[string]session)
+	}
+	u.sessions[id] = session{of: of, url: uploadURL}
+	item, err := u.Remote.SendSession(ctx, uploadURL, j.file, j.size, before)
+	return item, u.sessionEnded(ctx, id, err)
+}
+
+// sessionEnded forgets the item's session unless err, the result of sending
+// it, leaves something to continue. It returns err.
+func (u *Uploader) sessionEnded(ctx context.Context, id string, err error) error {
+	switch {
+	case err == nil, errors.Is(err, graph.ErrSessionExpired):
+		delete(u.sessions, id)
+	case errors.Is(err, errOutdated), errors.Is(err, errConflict), hasStatus(err, http.StatusConflict):
+		u.cancel(ctx, id)
+	}
+	return err
+}
+
+// cancel gives up an unfinished upload. OneDrive discards it by itself after
+// some days, so failing to tell it is not serious.
+func (u *Uploader) cancel(ctx context.Context, id string) {
+	s := u.sessions[id]
+	delete(u.sessions, id)
+	if err := u.Remote.CancelSession(ctx, s.url); err != nil && !errors.Is(err, graph.ErrSessionExpired) {
+		u.Edits.cfg.Logger.Warn("could not cancel an upload", "id", id, "err", err)
+	}
+}
+
+// describe identifies an upload: a session can only be continued with the
+// same content, for the same purpose.
+func (j *job) describe(purpose string) string {
+	return fmt.Sprintf("%s; change %d; %d bytes", purpose, j.changes, j.size)
+}
+
+// content returns a reader over the whole content, always from the start.
+func (j *job) content() io.Reader { return io.NewSectionReader(j.file, 0, j.size) }
+
+// sendNew uploads the change as a new file. remote is the version on OneDrive
+// it conflicts with, or nil if OneDrive does not have the file: it was created
+// here, or deleted there.
+func (u *Uploader) sendNew(ctx context.Context, j *job, remote *graph.DriveItem) error {
 	cfg := u.Edits.cfg
-	parent, name := item.ParentID, item.Name
+	parent, name := j.item.ParentID, j.item.Name
 	if remote != nil {
 		name = remote.Name
 		if remote.ParentReference != nil {
@@ -133,14 +340,17 @@ func (u *Uploader) pushNew(ctx context.Context, p state.Pending, item state.Item
 	for attempt <= maxConflictNames {
 		candidate := name
 		if attempt > 0 {
-			candidate = conflictName(name, cfg.Now(), attempt)
+			candidate = conflictName(name, j.p.ChangedAt.Local(), attempt)
 		}
-		created, err := u.Remote.CreateFile(ctx, parent, candidate, content(), size)
+		created, err := u.sendFile(ctx, j, parent, candidate)
+		if err != nil && j.large {
+			j.commit.unlock() // the next attempt takes long again
+		}
 		switch {
 		case hasStatus(err, http.StatusConflict):
 			attempt++
 			continue
-		case hasStatus(err, http.StatusNotFound) && parent != rootID:
+		case hasStatus(err, http.StatusNotFound) && !errors.Is(err, graph.ErrSessionExpired) && parent != rootID:
 			parent = rootID // its folder was deleted too
 			continue
 		case err != nil:
@@ -149,14 +359,14 @@ func (u *Uploader) pushNew(ctx context.Context, p state.Pending, item state.Item
 		if remote != nil || attempt > 0 {
 			cfg.Logger.Warn("a file changed both here and on OneDrive; the local version was saved as a separate file",
 				"file", name, "saved as", candidate)
-		} else if !isLocal(p.ItemID) {
+		} else if !isLocal(j.p.ItemID) {
 			cfg.Logger.Warn("a file changed here but was deleted on OneDrive; it was uploaded again", "file", name)
 		}
 		saved := toItem(created, parent, candidate)
 		if remote != nil {
-			return u.Edits.finishCopy(p, saved, *remote)
+			return u.Edits.finishCopy(j.p, saved, *remote)
 		}
-		return u.finishNew(ctx, p, item, saved)
+		return u.finishNew(ctx, j.p, j.item, saved)
 	}
 	return fmt.Errorf("no free name for a conflict copy of %q", name)
 }
@@ -235,17 +445,49 @@ func (e *Edits) adoptID(p state.Pending, sent, created state.Item) (state.Item, 
 	return created, nil
 }
 
-// openIdle opens the item's working copy to upload it. It returns nil if the
-// file is open for writing, because its content may be half written, or if it
-// was deleted since the upload was planned.
-func (e *Edits) openIdle(id string) (*os.File, error) {
+// openIdle opens the working copy of p's file to upload it, if it is of the
+// given class. It returns nil if the file is open for writing, because its
+// content may be half written, if it is being uploaded already, or if it was
+// deleted since the upload was planned.
+func (e *Edits) openIdle(p state.Pending, item state.Item, class Size, largeFile int64) (*job, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	wc := e.copies[id]
-	if wc == nil || wc.writers > 0 {
+	wc := e.copies[p.ItemID]
+	if wc == nil || wc.writers > 0 || wc.sending {
 		return nil, nil
 	}
-	return os.Open(e.path(id))
+	info, err := os.Stat(e.path(p.ItemID))
+	if err != nil {
+		return nil, err
+	}
+	large := info.Size() > largeFile
+	if large != (class == Large) {
+		return nil, nil
+	}
+	f, err := os.Open(e.path(p.ItemID))
+	if err != nil {
+		return nil, err
+	}
+	wc.sending = true
+	return &job{
+		p: p, item: item, wc: wc, changes: wc.changes, file: f, size: info.Size(), large: large,
+		commit: &commitLock{mu: &e.structure},
+	}, nil
+}
+
+// end releases what openIdle took.
+func (e *Edits) end(j *job) {
+	_ = j.file.Close() // only read from
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	j.wc.sending = false
+}
+
+// unchanged reports whether the file is still what j started to upload.
+func (e *Edits) unchanged(j *job) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return !j.wc.dropped && j.wc.changes == j.changes
 }
 
 // finishReplace records that p reached OneDrive as a new version of its file.

@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -93,12 +94,9 @@ func (s *Service) Run(ctx context.Context) error {
 
 	ticker := time.NewTicker(orDefault(s.Interval, DefaultInterval))
 	defer ticker.Stop()
-	pushInterval := orDefault(s.PushInterval, DefaultPushInterval)
-	pushTimer := time.NewTimer(pushInterval)
-	defer pushTimer.Stop()
 
-	// Refreshes and uploads take turns in this one goroutine, because
-	// edits.Uploader must not run during a refresh.
+	stopUploads := s.startUploads(ctx)
+	defer stopUploads()
 
 	for {
 		select {
@@ -113,6 +111,7 @@ func (s *Service) Run(ctx context.Context) error {
 			} else {
 				<-unmounted
 			}
+			stopUploads()
 			s.lastPush(ctx)
 			return nil
 		case <-unmounted:
@@ -121,13 +120,6 @@ func (s *Service) Run(ctx context.Context) error {
 			if err := s.refresh(ctx); err != nil && ctx.Err() == nil {
 				s.logger().Warn("could not refresh the drive", "err", err)
 			}
-		case <-pushTimer.C:
-			next := pushInterval
-			if err := s.push(ctx); err != nil && ctx.Err() == nil {
-				next = orDefault(s.RetryInterval, DefaultRetryInterval)
-				s.logger().Warn("could not upload local changes; will try again", "in", next, "err", err)
-			}
-			pushTimer.Reset(next)
 		}
 	}
 }
@@ -142,12 +134,43 @@ func detach(dir string) error {
 	return nil
 }
 
-// push uploads the local changes that are due.
-func (s *Service) push(ctx context.Context) error {
+// startUploads begins uploading local changes in the background, small and
+// large files separately. The returned function stops it and waits until it
+// has stopped; calling it again does nothing.
+func (s *Service) startUploads(ctx context.Context) (stop func()) {
 	if s.Uploader == nil {
-		return nil
+		return func() {}
 	}
-	return s.Uploader.Push(ctx)
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	for _, class := range []edits.Size{edits.Small, edits.Large} {
+		wg.Go(func() { s.uploadLoop(ctx, class) })
+	}
+	return func() {
+		cancel()
+		wg.Wait()
+	}
+}
+
+// uploadLoop uploads the changes of one class as they become due, until ctx
+// is done.
+func (s *Service) uploadLoop(ctx context.Context, class edits.Size) {
+	interval := orDefault(s.PushInterval, DefaultPushInterval)
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-timer.C:
+			next := interval
+			if err := s.Uploader.Push(ctx, class); err != nil && ctx.Err() == nil {
+				next = orDefault(s.RetryInterval, DefaultRetryInterval)
+				s.logger().Warn("could not upload local changes; will try again", "in", next, "err", err)
+			}
+			timer.Reset(next)
+		}
+	}
 }
 
 // lastPush uploads what is left after unmounting, without waiting for the
@@ -161,9 +184,7 @@ func (s *Service) lastPush(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), lastPushTimeout)
 	defer cancel()
 
-	now := *s.Uploader
-	now.Delay = 0
-	if err := now.Push(ctx); err != nil {
+	if err := s.Uploader.PushAll(ctx); err != nil {
 		s.logger().Warn("some local changes were not uploaded; they are saved and will be uploaded next time", "err", err)
 	}
 }

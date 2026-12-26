@@ -47,8 +47,9 @@ If Syncline is killed without unmounting, the folder stays "mounted" with
 nothing behind it ("Transport endpoint is not connected"). Fix it with
 `fusermount3 -uz ~/OneDrive`.
 
-New files and changes (up to 250 MB per file) are uploaded about two seconds
-after you save. Until then they are kept in `~/.local/state/syncline/edits/`: do not
+New files and changes are uploaded about two seconds after you save. Large files
+are sent in parts, so a lost connection does not start them over; stopping
+Syncline does. Until then they are kept in `~/.local/state/syncline/edits/`: do not
 delete that folder, or `state.db` next to it, while changes are waiting. If a
 file also changed on OneDrive, both versions are kept, yours as
 `name (conflict YYYY-MM-DD).ext`.

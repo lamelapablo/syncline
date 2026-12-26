@@ -3,6 +3,7 @@ package edits
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -29,6 +30,72 @@ type fakeDrive struct {
 	fail     error
 	uploads  int
 	onUpload func() // runs in the middle of an upload
+
+	// Upload sessions, with fragments of 4 bytes.
+	sessions   map[string]*fakeSession
+	onFragment func(n int) error // runs before fragment n is stored
+	fragments  int
+	canceled   int
+}
+
+type fakeSession struct {
+	id, parent, name string // id is empty for a new file
+	data             []byte
+}
+
+func (d *fakeDrive) startSession(s fakeSession) (string, error) {
+	if d.sessions == nil {
+		d.sessions = map[string]*fakeSession{}
+	}
+	uploadURL := fmt.Sprintf("session-%d", len(d.sessions)+1)
+	d.sessions[uploadURL] = &s
+	return uploadURL, nil
+}
+
+func (d *fakeDrive) StartCreate(_ context.Context, parent, name string) (string, error) {
+	return d.startSession(fakeSession{parent: parent, name: name})
+}
+
+func (d *fakeDrive) StartReplace(_ context.Context, id string) (string, error) {
+	return d.startSession(fakeSession{id: id})
+}
+
+func (d *fakeDrive) CancelSession(_ context.Context, uploadURL string) error {
+	d.canceled++
+	delete(d.sessions, uploadURL)
+	return nil
+}
+
+func (d *fakeDrive) SendSession(ctx context.Context, uploadURL string, r io.ReaderAt, size int64, before func(bool) error) (graph.DriveItem, error) {
+	s := d.sessions[uploadURL]
+	if s == nil {
+		return graph.DriveItem{}, graph.ErrSessionExpired
+	}
+	for {
+		offset := int64(len(s.data))
+		n := min(4, size-offset)
+		if err := before(offset+n == size); err != nil {
+			return graph.DriveItem{}, err
+		}
+		d.fragments++
+		if d.onFragment != nil {
+			if err := d.onFragment(d.fragments); err != nil {
+				return graph.DriveItem{}, err
+			}
+		}
+		buf := make([]byte, n)
+		if _, err := r.ReadAt(buf, offset); err != nil && !errors.Is(err, io.EOF) {
+			return graph.DriveItem{}, err
+		}
+		if s.data = append(s.data, buf...); int64(len(s.data)) < size {
+			continue
+		}
+		content := strings.NewReader(string(s.data))
+		if s.id != "" {
+			return d.ReplaceFile(ctx, s.id, content, size)
+		}
+		return d.CreateFile(ctx, s.parent, s.name, content, size)
+	}
 }
 
 func (d *fakeDrive) put(id, parent, name, ctag, content string) {
@@ -163,7 +230,7 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{drive: d, state: st, now: time.Date(2026, 12, 25, 10, 0, 0, 0, time.Local)}
 	f.cache = cache.New(filepath.Join(t.TempDir(), "cache"), d)
 	f.edits = f.open(t, filepath.Join(t.TempDir(), "edits"))
-	f.up = &Uploader{Edits: f.edits, Remote: d, Delay: 2 * time.Second}
+	f.up = &Uploader{Edits: f.edits, Remote: d, Delay: 2 * time.Second, LargeFile: 20}
 	return f
 }
 
@@ -215,7 +282,7 @@ func (f *fixture) save(t *testing.T, id, content string) {
 func (f *fixture) push(t *testing.T) {
 	t.Helper()
 	f.now = f.now.Add(3 * time.Second)
-	if err := f.up.Push(ctx); err != nil {
+	if err := errors.Join(f.up.Push(ctx, Small), f.up.Push(ctx, Large)); err != nil {
 		t.Fatalf("Push() error = %v", err)
 	}
 }
@@ -254,8 +321,8 @@ func TestSaveKeepsChangeLocallyUntilPushed(t *testing.T) {
 	if got := f.local(t, "notes"); got != "buy bread" {
 		t.Errorf("working copy = %q, want the new content", got)
 	}
-	if info, ok := f.edits.Stat("notes"); !ok || info.Size() != 9 {
-		t.Errorf("Stat() = %v, %v; want the new size", info, ok)
+	if info, err := f.edits.Item(ctx, "notes"); err != nil || info.Size != 9 {
+		t.Errorf("Item() = %v, %v; want the new size", info, err)
 	}
 	if got := f.drive.contents["notes"]; got != "buy milk" {
 		t.Errorf("drive = %q before the delay, want it untouched", got)
@@ -268,8 +335,8 @@ func TestSaveKeepsChangeLocallyUntilPushed(t *testing.T) {
 func TestOpenWithoutWritingChangesNothing(t *testing.T) {
 	f := newFixture(t)
 	h := f.openWrite(t, "notes")
-	if info, ok := f.edits.Stat("notes"); !ok || !info.ModTime().Equal(mtime) {
-		t.Errorf("Stat() = %v, %v; want OneDrive's modification time", info, ok)
+	if info, err := f.edits.Item(ctx, "notes"); err != nil || !info.ModTime.Equal(mtime) {
+		t.Errorf("Item() = %v, %v; want OneDrive's modification time", info, err)
 	}
 	if err := h.Close(); err != nil {
 		t.Fatal(err)
@@ -277,7 +344,7 @@ func TestOpenWithoutWritingChangesNothing(t *testing.T) {
 	if p := f.pending(t); len(p) != 0 {
 		t.Errorf("pending = %+v, want none", p)
 	}
-	if _, ok := f.edits.Stat("notes"); ok {
+	if r, err := f.edits.OpenRead("notes"); r != nil || err != nil {
 		t.Error("an unchanged working copy was kept")
 	}
 }
@@ -286,7 +353,7 @@ func TestPushReplacesUnchangedRemote(t *testing.T) {
 	f := newFixture(t)
 	f.save(t, "notes", "buy bread")
 
-	if err := f.up.Push(ctx); err != nil || f.drive.uploads != 0 {
+	if err := f.up.Push(ctx, Small); err != nil || f.drive.uploads != 0 {
 		t.Fatalf("Push() right after saving: %v, %d uploads; want it to wait", err, f.drive.uploads)
 	}
 	f.push(t)
@@ -444,7 +511,7 @@ func TestPushFailureKeepsChange(t *testing.T) {
 	f.drive.fail = errors.New("offline")
 	f.now = f.now.Add(3 * time.Second)
 
-	if err := f.up.Push(ctx); !errors.Is(err, f.drive.fail) {
+	if err := f.up.Push(ctx, Small); !errors.Is(err, f.drive.fail) {
 		t.Errorf("Push() error = %v, want %v", err, f.drive.fail)
 	}
 	if f.local(t, "notes") != "mine" || len(f.pending(t)) != 1 {
@@ -476,10 +543,10 @@ func TestWriteOverLimit(t *testing.T) {
 	f := newFixture(t)
 	h := f.openWrite(t, "notes")
 	defer func() { _ = h.Close() }()
-	if _, err := h.WriteAt([]byte("x"), graph.MaxSimpleUpload); !errors.Is(err, graph.ErrTooLarge) {
+	if _, err := h.WriteAt([]byte("x"), graph.MaxFileSize); !errors.Is(err, graph.ErrTooLarge) {
 		t.Errorf("WriteAt(limit) error = %v, want %v", err, graph.ErrTooLarge)
 	}
-	if err := h.Truncate(graph.MaxSimpleUpload + 1); !errors.Is(err, graph.ErrTooLarge) {
+	if err := h.Truncate(graph.MaxFileSize + 1); !errors.Is(err, graph.ErrTooLarge) {
 		t.Errorf("Truncate(limit+1) error = %v, want %v", err, graph.ErrTooLarge)
 	}
 }
