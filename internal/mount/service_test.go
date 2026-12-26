@@ -238,6 +238,11 @@ func (n fakeNotifier) FolderChanged(_ context.Context, path string) error {
 	return errors.New("no desktop") // must not disturb anything
 }
 
+func (n fakeNotifier) Conflict(_ context.Context, name, savedAs string) error {
+	n <- name + " -> " + savedAs
+	return errors.New("no desktop")
+}
+
 func TestRunNotifiesChangedFolders(t *testing.T) {
 	requireFUSE(t)
 	remote := &fakeRemote{}

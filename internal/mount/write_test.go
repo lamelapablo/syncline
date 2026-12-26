@@ -552,3 +552,31 @@ func TestDateStaysAfterUpload(t *testing.T) {
 		}
 	}
 }
+
+func TestRunNotifiesConflicts(t *testing.T) {
+	requireFUSE(t)
+	ts := newWritableService(t, 0)
+	notes := make(fakeNotifier, 100)
+	ts.svc.Notifier = notes
+	ts.svc.Interval = time.Hour // so that the change on OneDrive is not seen first
+	ts.start(t)
+	if _, err := ts.remote.ReplaceFile(context.Background(), "a", strings.NewReader("theirs"), 6); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(ts.dir, "a.txt"), []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for range 2 {
+		select {
+		case note := <-notes:
+			got[note] = true
+		case <-time.After(5 * time.Second):
+			t.Fatalf("notified %v, want the folder and the conflict", got)
+		}
+	}
+	copied := "a (conflict " + time.Now().Format(time.DateOnly) + ").txt"
+	if !got[ts.dir] || !got["a.txt -> "+copied] {
+		t.Errorf("notified %v, want the folder and %s", got, copied)
+	}
+}

@@ -54,7 +54,8 @@ are sent in parts, so a lost connection does not start them over; stopping
 Syncline does. Until then they are kept in `~/.local/state/syncline/edits/`: do not
 delete that folder, or `state.db` next to it, while changes are waiting. If a
 file also changed on OneDrive, both versions are kept, yours as
-`name (conflict YYYY-MM-DD).ext`.
+`name (conflict YYYY-MM-DD).ext`, and a desktop notification tells you. Plasma
+shows those by itself; without a desktop you need a program such as `dunst`.
 
 Renaming, deleting and creating folders happen on OneDrive at once, so they
 need a connection. Deleted files go to OneDrive's recycle bin.
@@ -190,7 +191,7 @@ internal/edits/  local changes waiting to be uploaded
 internal/fusefs/ the FUSE filesystem
 internal/mount/  the files-on-demand service
 internal/systemd/ runs it in the background
-internal/desktop/ makes Dolphin show remote changes
+internal/desktop/ desktop notifications, Dolphin updates
 ```
 
 Code under `internal/` cannot be imported by other modules.

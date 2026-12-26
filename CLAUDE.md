@@ -100,7 +100,7 @@ internal/cache/      downloaded file contents (singleflight per version)
 internal/edits/      working copies of files changed locally, and their upload
 internal/fusefs/     the FUSE filesystem mounted on ~/OneDrive
 internal/mount/      the files-on-demand service: refresh, mount, unmount
-internal/desktop/    tells KDE which folders changed (D-Bus)
+internal/desktop/    folder updates and notifications for the desktop (D-Bus)
 internal/systemd/    installs the background service (systemd user unit)
 ```
 
@@ -180,5 +180,4 @@ and removed; it remains in the git history.
 7. KDE integration: Dolphin overlay icons (cloud / downloaded), which need a
    C++/Qt plugin, and context menu actions.
 8. GUI frontend: system tray icon with the progress of uploads and downloads
-   ("uploading big.iso, 45 %") and conflict notifications, as on Windows. The
-   daemon has to report the progress over its API (stage 6).
+   ("uploading big.iso, 45 %"), as on Windows. The daemon has to report the progress over its API (stage 6).

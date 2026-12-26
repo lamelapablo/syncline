@@ -50,13 +50,20 @@ type Uploader struct {
 	Delay     time.Duration
 	LargeFile int64 // DefaultLargeFile if zero
 
-	// FolderChanged, if set, is called after an upload changed what is in a
-	// folder here, such as with a conflict copy. Calls may be simultaneous.
-	FolderChanged func(ctx context.Context, folderID string)
+	// OnConflict, if set, is called after a conflict copy was uploaded. Calls
+	// may be simultaneous.
+	OnConflict func(ctx context.Context, c Conflict)
 
 	// sessions are the unfinished uploads of large files, by item ID. Only
 	// Push(Large) uses it.
 	sessions map[string]session
+}
+
+// Conflict describes a file of which both versions were kept.
+type Conflict struct {
+	FolderID string
+	Name     string // now the version on OneDrive
+	SavedAs  string // the name of the local version, in the same folder
 }
 
 // session is an upload that can be continued.
@@ -83,16 +90,16 @@ var (
 
 // job is one change being uploaded.
 type job struct {
-	p       state.Pending
-	item    state.Item
-	wc      *workingCopy
-	changes int // wc.changes when it started
-	file    *os.File
-	size    int64
-	modTime time.Time
-	large   bool
-	commit  *commitLock
-	changed string // folder in which something appeared here, if any
+	p        state.Pending
+	item     state.Item
+	wc       *workingCopy
+	changes  int // wc.changes when it started
+	file     *os.File
+	size     int64
+	modTime  time.Time
+	large    bool
+	commit   *commitLock
+	conflict *Conflict // set if it became a conflict copy
 }
 
 // commitLock holds Edits.structure from the moment OneDrive changes until the
@@ -169,8 +176,8 @@ func (u *Uploader) push(ctx context.Context, p state.Pending, class Size) error 
 			break
 		}
 	}
-	if j.changed != "" && u.FolderChanged != nil {
-		u.FolderChanged(ctx, j.changed)
+	if err == nil && j.conflict != nil && u.OnConflict != nil {
+		u.OnConflict(ctx, *j.conflict)
 	}
 	if errors.Is(err, errOutdated) {
 		return nil // still pending: the next Push sends what it is now
@@ -387,7 +394,7 @@ func (u *Uploader) sendNew(ctx context.Context, j *job, remote *graph.DriveItem)
 		if remote != nil || attempt > 0 {
 			cfg.Logger.Warn("a file changed both here and on OneDrive; the local version was saved as a separate file",
 				"file", name, "saved as", candidate)
-			j.changed = parent
+			j.conflict = &Conflict{FolderID: parent, Name: name, SavedAs: candidate}
 		} else if !isLocal(j.p.ItemID) {
 			cfg.Logger.Warn("a file changed here but was deleted on OneDrive; it was uploaded again", "file", name)
 		}

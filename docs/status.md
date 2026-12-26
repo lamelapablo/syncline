@@ -72,6 +72,8 @@ files, 838 folders), not only in unit tests:
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - The background service recovering after a crash.
+- Conflict notifications on a real desktop. WSL has no program to show them.
+  Tested: the message that reaches D-Bus.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).

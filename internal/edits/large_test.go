@@ -196,29 +196,32 @@ func TestUploadChecksAgainAfterWaiting(t *testing.T) {
 	}
 }
 
-// A conflict copy appears in a folder without any program here creating it.
-func TestConflictCopyReportsFolder(t *testing.T) {
+// A conflict copy appears without any program here creating it, so the user
+// has to be told.
+func TestConflictIsReported(t *testing.T) {
 	f := newFixture(t)
-	var changed []string
-	f.up.FolderChanged = func(_ context.Context, id string) { changed = append(changed, id) }
+	var got []Conflict
+	f.up.OnConflict = func(_ context.Context, c Conflict) { got = append(got, c) }
 
 	f.save(t, "notes", "mine")
 	f.push(t)
-	if len(changed) != 0 {
-		t.Errorf("reported %q after a normal upload, want nothing", changed)
+	if len(got) != 0 {
+		t.Errorf("reported %+v after a normal upload, want nothing", got)
 	}
 	f.save(t, "notes", "mine again")
 	f.drive.put("notes", "docs", "notes.txt", "n9", "theirs")
 	f.push(t)
-	if !slices.Equal(changed, []string{"docs"}) {
-		t.Errorf("reported %q after a conflict, want docs", changed)
+	want := []Conflict{{FolderID: "docs", Name: "notes.txt", SavedAs: "notes (conflict 2026-12-25).txt"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("reported %+v, want %+v", got, want)
 	}
 
-	changed = nil
+	got = nil
 	f.create(t, "docs", "new.txt", "mine")
 	f.drive.put("other", "docs", "new.txt", "o1", "theirs")
 	f.push(t)
-	if !slices.Equal(changed, []string{"docs"}) {
-		t.Errorf("reported %q after a taken name, want docs", changed)
+	want = []Conflict{{FolderID: "docs", Name: "new.txt", SavedAs: "new (conflict 2026-12-25).txt"}}
+	if !slices.Equal(got, want) {
+		t.Errorf("reported %+v after a taken name, want %+v", got, want)
 	}
 }

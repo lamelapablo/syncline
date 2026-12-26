@@ -291,6 +291,8 @@ sequenceDiagram
   what Syncline itself uploaded, and that is on screen already.
 - **Conflict copies** are announced after their upload, because no program here
   created them.
+- **Conflicts** also show a notification, through the standard service that
+  every desktop offers (`org.freedesktop.Notifications`).
 - **`busctl`**, part of systemd, sends the signal, so no D-Bus library is needed
   yet. Without KDE nobody listens, and nothing happens.
 

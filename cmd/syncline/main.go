@@ -133,7 +133,7 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 			Refresher: &meta.Refresher{Remote: client, State: store},
 			Cache:     contents,
 			Uploader:  &edits.Uploader{Edits: localEdits, Remote: client, Delay: edits.DefaultDelay},
-			Notifier:  &desktop.KDE{Busctl: desktop.Busctl},
+			Notifier:  &desktop.Notifier{Busctl: desktop.Busctl},
 			Logger:    logger,
 			OnReady: func() {
 				ready()

@@ -34,7 +34,7 @@ flowchart TD
 | `internal/edits` | Files changed locally: working copies and their upload. | Never |
 | `internal/fusefs` | The FUSE filesystem: answers the kernel's requests. | Never |
 | `internal/mount` | Runs it all: refresh, mount, background refresh, unmount. | Never |
-| `internal/desktop` | Tells KDE that a folder changed, so open windows reload it. | Never |
+| `internal/desktop` | Tells the desktop what happened: folders to read again, conflicts. | Never |
 | `internal/systemd` | Installs the background service and tells systemd when it is ready. | Never |
 | `internal/state` | SQLite record of the drive after the last sync: items and the delta link. | Never |
 

@@ -53,19 +53,23 @@ type Service struct {
 	PushInterval  time.Duration   // DefaultPushInterval if zero
 	RetryInterval time.Duration   // DefaultRetryInterval if zero
 
-	Notifier Notifier // told about changes from OneDrive; may be nil
+	Notifier Notifier // tells the user what happened; may be nil
 
 	Logger  *slog.Logger // nil discards log messages
 	OnReady func()       // called once the filesystem is mounted
 
-	mounted      atomic.Bool
-	notifyFailed sync.Once // logs only the first failure
+	mounted atomic.Bool
+	// Without a desktop everything fails, so only the first failure is logged.
+	folderFailed, noticeFailed sync.Once
 }
 
-// Notifier tells the desktop that a folder has to be read again.
-// *desktop.KDE implements it.
+// Notifier passes on to the desktop what happened. *desktop.Notifier
+// implements it.
 type Notifier interface {
+	// FolderChanged says that windows showing the folder must read it again.
 	FolderChanged(ctx context.Context, path string) error
+	// Conflict says that both versions of a file were kept.
+	Conflict(ctx context.Context, name, savedAs string) error
 }
 
 // Run mounts the filesystem and serves it until ctx is canceled, then
@@ -89,7 +93,7 @@ func (s *Service) Run(ctx context.Context) error {
 	fsys := &fusefs.FS{State: s.State, Contents: s.Cache, Logger: s.Logger}
 	if s.Uploader != nil {
 		fsys.Edits = s.Uploader.Edits
-		s.Uploader.FolderChanged = s.folderChanged
+		s.Uploader.OnConflict = s.conflict
 	}
 	server, err := fusefs.Mount(ctx, s.Dir, fsys)
 	if err != nil {
@@ -259,8 +263,23 @@ func (s *Service) folderChanged(ctx context.Context, id string) {
 		err = s.Notifier.FolderChanged(ctx, filepath.Join(s.Dir, filepath.FromSlash(path)))
 	}
 	if err != nil && ctx.Err() == nil {
-		s.notifyFailed.Do(func() {
+		s.folderFailed.Do(func() {
 			s.logger().Warn("could not tell the desktop about a change; open folders need a manual reload", "err", err)
+		})
+	}
+}
+
+// conflict tells the user about a conflict copy, which is in the log as well.
+func (s *Service) conflict(ctx context.Context, c edits.Conflict) {
+	s.folderChanged(ctx, c.FolderID)
+	if s.Notifier == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, notifyTimeout)
+	defer cancel()
+	if err := s.Notifier.Conflict(ctx, c.Name, c.SavedAs); err != nil {
+		s.noticeFailed.Do(func() {
+			s.logger().Warn("could not show a notification; conflicts are only reported here", "err", err)
 		})
 	}
 }
