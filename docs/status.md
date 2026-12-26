@@ -64,6 +64,8 @@ files, 838 folders), not only in unit tests:
   started by itself with the next session, mounted in 1 s.
 - Dolphin updating by itself (2026-12-26, WSL2): a file created and another one
   renamed on Windows showed up in an open window without F5.
+- A conflict notification (2026-12-26, WSL2 with `dunst`, because WSL has no
+  program to show them): it appeared after a real conflict on `test.txt`.
 
 **Not verified yet:**
 
@@ -72,8 +74,7 @@ files, 838 folders), not only in unit tests:
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - The background service recovering after a crash.
-- Conflict notifications on a real desktop. WSL has no program to show them.
-  Tested: the message that reaches D-Bus.
+- Conflict notifications on Plasma.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
