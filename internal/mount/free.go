@@ -19,13 +19,18 @@ type Freed struct {
 
 // Free deletes the downloaded content of a file, or of everything in a folder,
 // from this computer. The files stay on OneDrive and in the listing, and are
-// downloaded again when opened. path starts at the root of the drive, like
+// downloaded again when opened; if they were always kept here, no longer. path
+// starts at the root of the drive, like
 // "/Docs/notes.txt". If nothing is there, the error is state.ErrNotFound.
 //
 // A program that has one of the files open can go on reading it.
 func (s *Service) Free(ctx context.Context, path string) (Freed, error) {
 	start, err := s.find(ctx, path)
 	if err != nil {
+		return Freed{}, err
+	}
+	// First of all, or the files would be downloaded again.
+	if err := s.State.SetKept(ctx, start.ID, false); err != nil {
 		return Freed{}, err
 	}
 	pending, err := s.State.AllPending(ctx)
@@ -42,6 +47,8 @@ func (s *Service) Free(ctx context.Context, path string) (Freed, error) {
 	for len(todo) > 0 {
 		it := todo[len(todo)-1]
 		todo = todo[:len(todo)-1]
+		s.reportFolders([]state.Item{it})
+		s.notMissing(it.ID)
 		if it.IsFolder {
 			children, err := s.State.Children(ctx, it.ID)
 			if err != nil {

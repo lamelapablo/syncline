@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"iter"
+	"maps"
 	"slices"
 	"time"
 
@@ -15,12 +17,13 @@ import (
 type FileState string
 
 // The states of a file. A folder is Syncing if anything in it is, or else
-// Online if anything in it is. One without files is Online too: Local would
-// suggest that there is something to free.
+// Online if anything in it is. One without files is Online too, unless it is
+// always kept: Local would suggest that there is something to free.
 const (
 	Online  FileState = "online"  // only on OneDrive: downloaded when opened
 	Local   FileState = "local"   // also on this computer
-	Syncing FileState = "syncing" // being transferred, or waiting to be uploaded
+	Always  FileState = "always"  // like Local, and it stays so; see Service.Keep
+	Syncing FileState = "syncing" // being transferred, or waiting for it
 )
 
 // DefaultWatchInterval is how often a Service looks for files that changed
@@ -43,15 +46,17 @@ func (s *Service) Files(ctx context.Context, path string) (map[string]FileState,
 		return nil, err
 	}
 	// The folders above a file that is syncing are syncing too.
-	busy := make(map[string]bool)
-	for id := range act.syncing {
-		above, err := s.above(ctx, id)
-		if err != nil {
-			return nil, err
-		}
-		for _, f := range above {
-			busy[f] = true
-		}
+	busy, err := s.foldersAbove(ctx, maps.Values(act.syncing))
+	if err != nil {
+		return nil, err
+	}
+	folderKept, err := s.State.Kept(ctx, folder.ID)
+	if err != nil {
+		return nil, err
+	}
+	marks, err := s.State.KeptMarks(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	children, err := s.State.Children(ctx, folder.ID)
@@ -60,21 +65,29 @@ func (s *Service) Files(ctx context.Context, path string) (map[string]FileState,
 	}
 	files := make(map[string]FileState, len(children))
 	for _, it := range children {
-		online := false
-		switch {
-		case act.syncing[it.ID] || busy[it.ID]:
+		if _, syncing := act.syncing[it.ID]; syncing || busy[it.ID] {
 			files[it.Name] = Syncing
 			continue
-		case it.IsFolder:
-			if online, err = s.isFolderOnline(ctx, it.ID, act); err != nil {
+		}
+		kept, marked := marks[it.ID]
+		if !marked {
+			kept = folderKept
+		}
+		online, empty := false, false
+		if it.IsFolder {
+			if online, empty, err = s.lookInside(ctx, it.ID, act); err != nil {
 				return nil, err
 			}
-		default:
+		} else {
 			online = s.isOnline(it, act)
 		}
-		files[it.Name] = Local
-		if online {
+		switch {
+		case online || empty && !kept:
 			files[it.Name] = Online
+		case kept:
+			files[it.Name] = Always
+		default:
+			files[it.Name] = Local
 		}
 	}
 	return files, nil
@@ -82,14 +95,27 @@ func (s *Service) Files(ctx context.Context, path string) (map[string]FileState,
 
 // activity is what a Service is doing with its files, by item ID.
 type activity struct {
-	syncing map[string]bool
-	keeping map[string]bool // changed here, but never uploaded
+	syncing map[string]string // with the ID of their folder
+	keeping map[string]bool   // changed here, but never uploaded
 }
 
 func (s *Service) activity(ctx context.Context) (activity, error) {
-	act := activity{syncing: make(map[string]bool), keeping: make(map[string]bool)}
+	act := activity{syncing: make(map[string]string), keeping: make(map[string]bool)}
+	for id, it := range s.missingNow() {
+		act.syncing[id] = it.ParentID
+	}
 	for _, d := range s.Cache.Downloads() {
-		act.syncing[d.ID] = true
+		if _, known := act.syncing[d.ID]; known {
+			continue
+		}
+		it, err := s.State.Item(ctx, d.ID)
+		if errors.Is(err, state.ErrNotFound) {
+			continue // deleted a moment ago
+		}
+		if err != nil {
+			return activity{}, err
+		}
+		act.syncing[it.ID] = it.ParentID
 	}
 	pending, err := s.State.AllPending(ctx)
 	if err != nil {
@@ -106,7 +132,7 @@ func (s *Service) activity(ctx context.Context) (activity, error) {
 		if edits.LocalOnly(it.Name) {
 			act.keeping[it.ID] = true
 		} else {
-			act.syncing[it.ID] = true
+			act.syncing[it.ID] = it.ParentID
 		}
 	}
 	return act, nil
@@ -116,16 +142,16 @@ func (s *Service) isOnline(it state.Item, act activity) bool {
 	return !act.keeping[it.ID] && !s.Cache.Has(it.ID, it.CTag)
 }
 
-// isFolderOnline reports whether a file somewhere in the folder is only on
-// OneDrive, or there are no files at all. It stops at the first such file, so
-// large folders are usually quick.
-func (s *Service) isFolderOnline(ctx context.Context, folderID string, act activity) (bool, error) {
-	empty := true
+// lookInside reports whether a file somewhere in the folder is only on
+// OneDrive, and whether there are no files at all. It stops at the first such
+// file, so large folders are usually quick.
+func (s *Service) lookInside(ctx context.Context, folderID string, act activity) (online, empty bool, err error) {
+	empty = true
 	folders := []string{folderID}
 	for i := 0; i < len(folders); i++ { // folders grows as they are found
 		children, err := s.State.Children(ctx, folders[i])
 		if err != nil {
-			return false, err
+			return false, false, err
 		}
 		for _, it := range children {
 			if it.IsFolder {
@@ -134,31 +160,36 @@ func (s *Service) isFolderOnline(ctx context.Context, folderID string, act activ
 			}
 			empty = false
 			if s.isOnline(it, act) {
-				return true, nil
+				return true, false, nil
 			}
 		}
 	}
-	return empty, nil
+	return false, empty, nil
 }
 
-// above returns the IDs of the folders that contain the item, from the
-// innermost to the root. If the item was deleted, there are none.
-func (s *Service) above(ctx context.Context, id string) ([]string, error) {
-	var ids []string
-	for {
-		it, err := s.State.Item(ctx, id)
-		if errors.Is(err, state.ErrNotFound) {
-			return nil, nil
+// foldersAbove returns the IDs of the given folders and of all those that
+// contain them, up to the root. Deleted ones are left out.
+func (s *Service) foldersAbove(ctx context.Context, folders iter.Seq[string]) (map[string]bool, error) {
+	seen := make(map[string]bool)
+	for id := range folders {
+		var path []string // from this folder up
+		for id != "" && !seen[id] && !slices.Contains(path, id) {
+			it, err := s.State.Item(ctx, id)
+			if errors.Is(err, state.ErrNotFound) {
+				path = nil
+				break
+			}
+			if err != nil {
+				return nil, err
+			}
+			path = append(path, id)
+			id = it.ParentID
 		}
-		if err != nil {
-			return nil, err
+		for _, p := range path {
+			seen[p] = true
 		}
-		if it.ParentID == "" || slices.Contains(ids, it.ParentID) {
-			return ids, nil
-		}
-		id = it.ParentID
-		ids = append(ids, id)
 	}
+	return seen, nil
 }
 
 // watchFiles calls OnFilesChanged when files change their state, until ctx is
@@ -189,46 +220,53 @@ func (s *Service) watchFiles(ctx context.Context) {
 // filesWatcher finds the files that changed their state since it last looked.
 type filesWatcher struct {
 	s       *Service
-	syncing map[string]bool
+	syncing map[string]string
 }
 
 // changed returns the paths of the folders whose Files are different now.
 func (w *filesWatcher) changed(ctx context.Context) ([]string, error) {
-	ids := w.s.Cache.TakeChanged()
+	changed := w.s.Cache.TakeChanged()
+	folders := w.s.takeReported()
+	if folders == nil {
+		folders = make(map[string]bool)
+	}
 	act, err := w.s.activity(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for id := range act.syncing {
-		if !w.syncing[id] {
-			ids = append(ids, id)
+	for id, folder := range act.syncing {
+		if _, before := w.syncing[id]; !before {
+			folders[folder] = true
 		}
 	}
-	for id := range w.syncing {
-		if !act.syncing[id] {
-			ids = append(ids, id)
+	for id, folder := range w.syncing {
+		if _, still := act.syncing[id]; !still {
+			folders[folder] = true
 		}
 	}
 	w.syncing = act.syncing
-
-	var paths []string
-	seen := make(map[string]bool)
-	for _, id := range ids {
-		above, err := w.s.above(ctx, id)
+	for _, id := range changed {
+		it, err := w.s.State.Item(ctx, id)
+		if errors.Is(err, state.ErrNotFound) {
+			continue // deleted meanwhile
+		}
 		if err != nil {
 			return nil, err
 		}
-		for _, folder := range above {
-			if seen[folder] {
-				continue
-			}
-			seen[folder] = true
-			path, err := w.s.State.Path(ctx, folder)
-			if err != nil {
-				return nil, err
-			}
-			paths = append(paths, "/"+path)
+		folders[it.ParentID] = true
+	}
+
+	above, err := w.s.foldersAbove(ctx, maps.Keys(folders))
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for folder := range above {
+		path, err := w.s.State.Path(ctx, folder)
+		if err != nil {
+			return nil, err
 		}
+		paths = append(paths, "/"+path)
 	}
 	return paths, nil
 }

@@ -19,26 +19,27 @@ func (c *Cache) Used() (int64, error) {
 
 // Trim deletes contents until the cache takes up at most limit bytes: first
 // what belongs to none of ids, the items that exist, and then what was used
-// longest ago. It returns how many bytes that freed.
+// longest ago. It returns how many bytes that freed. The items in keep are left
+// alone and do not count.
 //
 // The content used last always stays. If it alone is over the limit, deleting
 // it would mean downloading it again and again while it is being used.
-func (c *Cache) Trim(limit int64, ids []string) (freed int64, err error) {
+func (c *Cache) Trim(limit int64, ids []string, keep map[string]bool) (freed int64, err error) {
 	c.mu.Lock()
 	defer c.mu.Unlock() // no download can start meanwhile
 	entries, err := c.scan()
 	if err != nil {
 		return 0, err
 	}
-	used := totalSize(entries)
-	if used <= limit {
-		return 0, nil
-	}
-
 	// Folders are named after a hash, which cannot be undone.
 	byDir := make(map[string]string, len(ids))
 	for _, id := range ids {
 		byDir[hash(id)] = id
+	}
+	entries = slices.DeleteFunc(entries, func(e entry) bool { return keep[byDir[e.dir]] })
+	used := totalSize(entries)
+	if used <= limit {
+		return 0, nil
 	}
 	downloading := make(map[string]bool)
 	for _, d := range c.inflight {

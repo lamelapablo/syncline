@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -87,6 +88,18 @@ func DefaultDir() (string, error) {
 		return "", fmt.Errorf("finding cache directory: %w", err)
 	}
 	return filepath.Join(dir, "syncline"), nil
+}
+
+// FreeSpace returns how many bytes are free on the disk of the cache.
+func (c *Cache) FreeSpace() (int64, error) {
+	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
+		return 0, err
+	}
+	var st syscall.Statfs_t
+	if err := syscall.Statfs(c.Dir, &st); err != nil {
+		return 0, err
+	}
+	return int64(st.Bavail) * st.Bsize, nil
 }
 
 // Has reports whether the given version of the item is cached.

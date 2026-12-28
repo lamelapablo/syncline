@@ -53,6 +53,10 @@ type Service struct {
 	// no limit. It is called often, so a new limit applies soon. May be nil.
 	CacheLimit func() (int64, error)
 
+	// FreeSpace returns how many bytes are free for downloads. If nil, it is
+	// what the disk of the cache has.
+	FreeSpace func() (int64, error)
+
 	Uploader      *edits.Uploader // sends local changes; nil makes the mount read-only
 	PushInterval  time.Duration   // DefaultPushInterval if zero
 	RetryInterval time.Duration   // DefaultRetryInterval if zero
@@ -70,7 +74,12 @@ type Service struct {
 	mounted atomic.Bool
 	// Without a desktop everything fails, so only the first failure is logged.
 	folderFailed, noticeFailed sync.Once
-	trimFailed                 sync.Once
+	trimFailed, keepFailed     sync.Once
+
+	keepWake chan struct{}         // see wakeKeeper; nil unless Run is running
+	keepMu   sync.Mutex            // guards what follows
+	missing  map[string]state.Item // kept files still to be downloaded, by ID
+	reported map[string]bool       // IDs of folders; see reportFolders
 }
 
 // Notifier passes on to the desktop what happened. *desktop.Notifier
@@ -109,6 +118,7 @@ func (s *Service) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	s.keepWake = make(chan struct{}, 1)
 	s.mounted.Store(true)
 	defer s.mounted.Store(false)
 	if s.OnReady != nil {
@@ -132,6 +142,13 @@ func (s *Service) Run(ctx context.Context) error {
 		defer watching.Wait()
 		defer stopWatching()
 	}
+
+	var keeping sync.WaitGroup
+	keepCtx, stopKeeping := context.WithCancel(ctx)
+	keeping.Go(func() { s.keepLoop(keepCtx) })
+	defer keeping.Wait()
+	defer stopKeeping()
+	s.wakeKeeper()
 
 	stopUploads := s.startUploads(ctx)
 	defer stopUploads()
@@ -158,6 +175,7 @@ func (s *Service) Run(ctx context.Context) error {
 			if err := s.refresh(ctx); err != nil && ctx.Err() == nil {
 				s.logger().Warn("could not refresh the drive", "err", err)
 			}
+			s.wakeKeeper() // for what changed, and what failed before
 			if err := s.trim(ctx); err != nil && ctx.Err() == nil {
 				s.trimFailed.Do(func() {
 					s.logger().Warn("could not keep downloaded files under the limit", "err", err)
@@ -271,7 +289,7 @@ func (s *Service) refresh(ctx context.Context) error {
 }
 
 // trim frees the files that were used longest ago if all of them take up more
-// than CacheLimit.
+// than CacheLimit. Those always kept do not count.
 func (s *Service) trim(ctx context.Context) error {
 	if s.CacheLimit == nil {
 		return nil
@@ -288,7 +306,15 @@ func (s *Service) trim(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	_, err = s.Cache.Trim(limit, ids)
+	kept, err := s.State.KeptFiles(ctx)
+	if err != nil {
+		return err
+	}
+	keep := make(map[string]bool, len(kept))
+	for _, it := range kept {
+		keep[it.ID] = true
+	}
+	_, err = s.Cache.Trim(limit, ids, keep)
 	return err
 }
 
