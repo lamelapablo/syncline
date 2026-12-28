@@ -189,8 +189,12 @@ Suggested order, each with TDD and its own commit:
 5. ~~Publish `v0.1.0`.~~ Done (2026-12-28). The README explains how to install it from
    the releases page.
 6. Send `syncline-bin` to the AUR. The recipe (`packaging/aur`) is ready and was
-   rehearsed in a throwaway folder; it needs the developer's AUR account. Then put it
-   first in the README, and update the AUR from the release workflow.
+   rehearsed in a throwaway folder. **Waiting:** the AUR closed the registration of new
+   accounts (seen on 2026-12-28), and will announce its return in the
+   [Arch news](https://archlinux.org/news/). When it reopens: create the account with an
+   SSH key and the email hidden, follow step 4 of [`releasing.md`](releasing.md), try it
+   with Shelly, put it first in the README, and update the AUR from the release
+   workflow. A `pacman` repository of our own was considered and left aside.
 
 ## Later stages
 
