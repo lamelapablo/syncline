@@ -71,6 +71,25 @@ KDE cannot limit it to one folder, so it also appears elsewhere, where it does
 nothing. **Deleting a file in `~/OneDrive` is different: it
 deletes it from OneDrive too.**
 
+### Icons in Dolphin
+
+A plugin shows where the content of each file is: a cloud (only on OneDrive), a
+green check (also on this computer) or arrows (being transferred, or waiting to be
+uploaded). A folder shows a cloud if anything in it is only on OneDrive. The plugin
+is written in C++, the only language Dolphin accepts, and is installed for the
+whole system:
+
+```sh
+cd dolphin
+make
+sudo make install     # sudo make uninstall removes it
+```
+
+It needs `make`, a C++ compiler and what Dolphin itself uses (`qt6-base`, `kio`).
+Restart Dolphin afterwards. After a major update of Qt or KDE, build it again.
+
+### Good to know
+
 Renaming, deleting and creating folders happen on OneDrive at once, so they
 need a connection. Deleted files go to OneDrive's recycle bin.
 
@@ -206,6 +225,7 @@ internal/fusefs/ the FUSE filesystem
 internal/mount/  the files-on-demand service
 internal/systemd/ runs it in the background
 internal/ipc/    answers "syncline status" and "syncline free" over D-Bus
+dolphin/         C++ plugin: state icons in Dolphin
 internal/desktop/ Dolphin's menu, desktop notifications, Dolphin updates
 ```
 

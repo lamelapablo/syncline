@@ -64,6 +64,7 @@ gofmt -l .        # must print nothing
 go vet ./...
 go test -race ./... # race detector on: the code is meant for concurrent use
 golangci-lint run # config in .golangci.yml
+make -C dolphin test # only if dolphin/ or internal/ipc changed
 ```
 
 ## Go practices
@@ -102,6 +103,7 @@ internal/fusefs/     the FUSE filesystem mounted on ~/OneDrive
 internal/mount/      the files-on-demand service: refresh, mount, unmount
 internal/ipc/        D-Bus API of the running service, and its client
 internal/desktop/    folder updates, notifications and Dolphin's menu entry
+dolphin/             C++ plugin: icons for the state of files in Dolphin
 internal/systemd/    installs the background service (systemd user unit)
 ```
 
@@ -177,10 +179,10 @@ and removed; it remains in the git history.
 5. Offline and cache control: "free up space" (done: `syncline free` and
    Dolphin's menu), "always keep on this device", and a cache size limit.
 6. Daemon: systemd user service that mounts at login (done, `syncline service
-   install`), with a D-Bus API (started: `Status` and `Free`, used by the
-   commands of the same names).
-7. KDE integration: Dolphin overlay icons (cloud / downloaded), which need a
-   C++/Qt plugin, and context menu actions.
+   install`), with a D-Bus API (`Status` and `Free`, used by the commands of
+   the same names, and `Files`, used by Dolphin's plugin).
+7. ~~KDE integration: Dolphin overlay icons (cloud / downloaded), with a C++/Qt
+   plugin (`dolphin/`), and context menu actions.~~ Done.
 8. GUI frontend: system tray icon with the progress of uploads and downloads
    ("uploading big.iso, 45 %"), as on Windows. The D-Bus API
    reports both already.

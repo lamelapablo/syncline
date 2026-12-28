@@ -331,5 +331,5 @@ sequenceDiagram
    size limit.
 3. **Daemon:** a D-Bus API on that service, for the GUI. Started; see
    [Architecture](architecture.md#asking-the-service-what-it-does).
-4. **Dolphin integration:** overlay icons for cloud and downloaded states,
+4. **Dolphin integration:** overlay icons (done, see `dolphin/`) for cloud and downloaded states,
    which require a small C++/Qt plugin for Dolphin, plus context menu actions.

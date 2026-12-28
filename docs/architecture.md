@@ -239,3 +239,37 @@ flowchart LR
 A KDE *service menu* is a text file ([`menu.go`](../internal/desktop/menu.go)), so
 this needs no plugin. It cannot be limited to one folder: outside `~/OneDrive` the
 command only says so. `--notify` exists because a menu has no terminal to print to.
+
+### Icons in Dolphin
+
+The plugin ([`dolphin/overlay.cpp`](../dolphin/overlay.cpp)) shows the state that
+the service works out ([`files.go`](../internal/mount/files.go)): `online`, `local`
+or `syncing`.
+
+```mermaid
+sequenceDiagram
+    participant D as Dolphin
+    participant P as the plugin
+    participant M as syncline mount
+
+    D->>P: getOverlays(/OneDrive/Docs/a.txt)
+    P-->>D: nothing yet
+    P->>M: Files("/Docs")
+    M-->>P: a.txt: online, b.txt: local
+    P->>D: overlaysChanged(a.txt, cloud)
+    Note over M: a.txt is opened and downloaded
+    M->>P: signal FilesChanged(["/", "/Docs"])
+    P->>M: Files("/Docs")
+    M-->>P: a.txt: local
+    P->>D: overlaysChanged(a.txt, check)
+```
+
+- **`getOverlays` never waits:** Dolphin calls it in the thread that draws its
+  windows. It answers with what is known and corrects it later.
+- **One question per folder**, not per file.
+- **A folder** is `syncing` if anything inside is, or else `online` if anything is.
+  The search stops at the first such file.
+- **The signal names every folder above the file**, because their icons can change
+  too. The service looks for changes once a second (`filesWatcher`).
+- An answer older than 5 seconds is asked for again when the folder is drawn. That
+  covers what the signal does not, such as deleting the last online file of a folder.

@@ -22,6 +22,7 @@ and sends to OneDrive what is created, edited, renamed or deleted there.
 | `syncline mount` | Works, with changes in both directions. Ctrl+C unmounts. |
 | `syncline status` | Works. Shows the progress of uploads and downloads, and what is waiting. |
 | `syncline free <path>...` | Works. Deletes downloaded copies, keeping the files on OneDrive. Also in Dolphin's menu. |
+| State icons in Dolphin | New. `dolphin/`, a C++ plugin; needs `sudo make install`. |
 | `syncline service install` / `uninstall` | Works. Runs `mount` in the background from login (systemd). |
 
 ## Verified against the real account
@@ -86,6 +87,8 @@ files, 838 folders), not only in unit tests:
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - Conflict notifications on Plasma.
+- State icons in Dolphin with the real service. The real Dolphin 26.12, hidden, drew
+  them and followed a change, with a stand-in for the service.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
@@ -161,4 +164,4 @@ Suggested order, each with TDD and its own commit:
 ## Later stages
 
 See the roadmap in [`CLAUDE.md`](../CLAUDE.md): offline control and cache
-limits, a systemd user service, Dolphin overlay icons, and a GUI.
+limits, and a GUI.

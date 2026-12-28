@@ -2,6 +2,7 @@
 /syncline
 /bin/
 /dist/
+/dolphin/build/
 
 # Test and coverage artifacts
 *.test
