@@ -9,7 +9,7 @@
 #include <QUrl>
 
 // SynclineOverlay shows in Dolphin where the content of each OneDrive file is:
-// only online, on this computer too, or being synchronized.
+// only online, on this computer too, always kept here, or being synchronized.
 //
 // It asks the running Syncline over D-Bus, a whole folder at a time, and keeps
 // the answers. Dolphin calls getOverlays for every file it draws, in the thread

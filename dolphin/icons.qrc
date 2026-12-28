@@ -1,6 +1,7 @@
 <RCC>
   <qresource prefix="/syncline">
     <file>icons/online.svg</file>
+    <file>icons/always.svg</file>
     <file>icons/local.svg</file>
     <file>icons/syncing.svg</file>
   </qresource>

@@ -26,6 +26,7 @@ syncline ls [path]    # list files in a OneDrive folder (default: /)
 syncline mount        # show OneDrive in ~/OneDrive until Ctrl+C
 syncline status       # show what is being uploaded and downloaded
 syncline free <path>...      # delete downloaded copies, keeping the files on OneDrive
+syncline keep <path>...      # download files or folders and always keep them here
 syncline limit [size|none]   # show or set the space for downloaded files
 syncline service install     # keep it mounted in the background, from login
 syncline service uninstall   # stop that and remove it
@@ -72,16 +73,23 @@ KDE cannot limit it to one folder, so it also appears elsewhere, where it does
 nothing. **Deleting a file in `~/OneDrive` is different: it
 deletes it from OneDrive too.**
 
-Downloaded files may take up 10 GB. Beyond that, those opened longest ago are
-freed, about once a minute. `syncline limit 20GB` changes it, `syncline limit none`
-removes it, and `syncline limit` shows it, with the space in use. It is kept in
+`syncline keep ~/OneDrive/Documents` does the opposite: it downloads the folder and
+always keeps it on this computer, up to date and with what is added later, so it
+works without internet. In Dolphin, it is *Always keep on this device (OneDrive)*.
+Freeing it undoes this, also for just one file of a folder that is kept. It refuses
+if less than 1 GB of the disk would stay free.
+
+Downloaded files may take up 10 GB, without counting those always kept. Beyond
+that, those opened longest ago are freed, about once a minute. `syncline limit 20GB`
+changes it, `syncline limit none` removes it, and `syncline limit` shows it, with the space in use. It is kept in
 `~/.config/syncline/config.json`, and applies without restarting.
 
 ### Icons in Dolphin
 
 A plugin shows where the content of each file is: a cloud (only on OneDrive), a
-green check (also on this computer) or arrows (being transferred, or waiting to be
-uploaded). A folder shows a cloud if anything in it is only on OneDrive, or if it is empty. The plugin
+green check on white (also on this computer), a white check on green (always kept on
+this computer) or arrows (being transferred, or waiting for it). A folder shows a
+cloud if anything in it is only on OneDrive, or if it is empty. The plugin
 is written in C++, the only language Dolphin accepts, and is installed for the
 whole system:
 

@@ -19,7 +19,7 @@ constexpr qint64 maxAge = 5000; // milliseconds
 
 QStringList overlays(const QString &state)
 {
-    if (state == "online"_L1 || state == "local"_L1 || state == "syncing"_L1) {
+    if (state == "online"_L1 || state == "local"_L1 || state == "always"_L1 || state == "syncing"_L1) {
         return {u":/syncline/icons/%1.svg"_s.arg(state)};
     }
     return {};

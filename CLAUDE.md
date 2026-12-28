@@ -178,10 +178,10 @@ and removed; it remains in the git history.
 4. Writes: create, edit, rename and delete through the mount, uploaded to
    OneDrive (upload sessions for files over 10 MiB), with conflict handling.
 5. Offline and cache control: "free up space" (done: `syncline free` and
-   Dolphin's menu), "always keep on this device", and a cache size
-   limit (done: `syncline limit`).
+   Dolphin's menu), "always keep on this device" (done: `syncline keep`
+   and Dolphin's menu), and a cache size limit (done: `syncline limit`).
 6. Daemon: systemd user service that mounts at login (done, `syncline service
-   install`), with a D-Bus API (`Status` and `Free`, used by the commands of
+   install`), with a D-Bus API (`Status`, `Free` and `Keep`, used by the commands of
    the same names, and `Files`, used by Dolphin's plugin).
 7. ~~KDE integration: Dolphin overlay icons (cloud / downloaded), with a C++/Qt
    plugin (`dolphin/`), and context menu actions.~~ Done.

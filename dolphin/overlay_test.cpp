@@ -67,7 +67,7 @@ private Q_SLOTS:
         qDBusRegisterMetaType<States>();
         m_service.calls.clear();
         m_service.folders = {
-            {QStringLiteral("/"), {{QStringLiteral("Año 1"), QStringLiteral("online")}, {QStringLiteral("a#1.txt"), QStringLiteral("local")}}},
+            {QStringLiteral("/"), {{QStringLiteral("Año 1"), QStringLiteral("online")}, {QStringLiteral("a#1.txt"), QStringLiteral("local")}, {QStringLiteral("kept"), QStringLiteral("always")}}},
             {QStringLiteral("/Año 1"), {{QStringLiteral("b.txt"), QStringLiteral("syncing")}}},
         };
         QVERIFY(m_bus.registerObject(objectPath, &m_service, QDBusConnection::ExportAllSlots | QDBusConnection::ExportAllSignals));
@@ -93,10 +93,12 @@ private Q_SLOTS:
     {
         draw(QStringLiteral("/Año 1"));
         draw(QStringLiteral("/a#1.txt"));
+        draw(QStringLiteral("/kept"));
         draw(QStringLiteral("/Año 1/b.txt"));
         QCOMPARE(m_shown[QStringLiteral("/a#1.txt")], QString()); // it must not wait for the answer
         QTRY_COMPARE(m_shown[QStringLiteral("/Año 1")], QStringLiteral("online"));
         QTRY_COMPARE(m_shown[QStringLiteral("/a#1.txt")], QStringLiteral("local"));
+        QTRY_COMPARE(m_shown[QStringLiteral("/kept")], QStringLiteral("always"));
         QTRY_COMPARE(m_shown[QStringLiteral("/Año 1/b.txt")], QStringLiteral("syncing"));
         QCOMPARE(m_service.calls.size(), 2); // once per folder, not per file
 

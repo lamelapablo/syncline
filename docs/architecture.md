@@ -231,7 +231,7 @@ names, so `ipc` turns `…Syncline1.Error.NotFound` back into `state.ErrNotFound
 flowchart LR
     install["syncline service install"] -->|writes| file["~/.local/share/kio/servicemenus/<br/>syncline.desktop"]
     file -->|read by| dolphin["Dolphin's context menu"]
-    dolphin -->|"Free up space"| cmd["syncline free --notify files…"]
+    dolphin -->|"Free up space, or<br/>Always keep on this device"| cmd["syncline free --notify files…<br/>syncline keep --notify files…"]
     cmd -->|D-Bus| service["the running service"]
     cmd -->|D-Bus| notice["desktop notification"]
 ```
@@ -243,8 +243,8 @@ command only says so. `--notify` exists because a menu has no terminal to print 
 ### Icons in Dolphin
 
 The plugin ([`dolphin/overlay.cpp`](../dolphin/overlay.cpp)) shows the state that
-the service works out ([`files.go`](../internal/mount/files.go)): `online`, `local`
-or `syncing`.
+the service works out ([`files.go`](../internal/mount/files.go)): `online`, `local`,
+`always` or `syncing`.
 
 ```mermaid
 sequenceDiagram

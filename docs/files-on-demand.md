@@ -266,6 +266,11 @@ Contents live in `~/.cache/syncline/<hash of item ID>/<hash of cTag>`.
   the access time itself, because Linux does not record every read. The content used
   last always stays: if it alone is over the limit, deleting it would mean
   downloading it again and again.
+- **Always kept.** `syncline keep` marks a file or folder in the state (table `kept`,
+  [`kept.go`](../internal/state/kept.go)). The nearest mark counts, so a folder's
+  covers what is added later, and one file in it can be freed with a mark of its own.
+  [`keepLoop`](../internal/mount/keep.go) downloads what is missing, four files at a
+  time, after each mark and each refresh. These files do not count for the limit.
 - **Freeing space.** `syncline free` asks the service
   ([`free.go`](../internal/mount/free.go)) to drop the contents of a file or a
   whole folder. It has to be the service: only it knows what is being downloaded,
