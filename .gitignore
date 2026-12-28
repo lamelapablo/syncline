@@ -18,3 +18,8 @@ coverage.html
 # Local secrets never belong in the repo
 *.token.json
 .env
+
+# Arch package
+/packaging/arch/*
+!/packaging/arch/PKGBUILD
+!/packaging/arch/syncline.install

@@ -1,0 +1,25 @@
+# Messages only: the service belongs to each user, and pacman runs as root.
+
+post_install() {
+  cat <<'MESSAGE'
+To start Syncline, as your own user (not root):
+  syncline login            # only the first time
+  syncline service install
+Restart Dolphin to see the icons.
+MESSAGE
+}
+
+post_upgrade() {
+  cat <<'MESSAGE'
+Syncline keeps running the previous version until you log in again, or run:
+  systemctl --user restart syncline
+MESSAGE
+}
+
+pre_remove() {
+  cat <<'MESSAGE'
+Each user who ran "syncline service install" still has its service. To remove it:
+  systemctl --user disable --now syncline
+  rm ~/.config/systemd/user/syncline.service ~/.local/share/kio/servicemenus/syncline.desktop
+MESSAGE
+}

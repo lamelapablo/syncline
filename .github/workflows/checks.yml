@@ -51,3 +51,26 @@ jobs:
         run: pacman -Syu --noconfirm base-devel dbus kio qt6-base
       - uses: actions/checkout@v7
       - run: make -C dolphin test
+
+  arch:
+    name: Arch package
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 15
+    steps:
+      - name: Install what the package needs
+        run: pacman -Syu --noconfirm base-devel dbus fuse3 git go kio qt6-base
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the version comes from the history
+      # makepkg refuses to run as root.
+      - name: Build it
+        run: |
+          useradd -m builder
+          chown -R builder .
+          cd packaging/arch
+          runuser -u builder -- makepkg
+      - name: Install it
+        run: |
+          pacman -U --noconfirm packaging/arch/*.pkg.tar.zst
+          syncline version

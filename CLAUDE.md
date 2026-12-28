@@ -113,6 +113,7 @@ internal/ipc/        D-Bus API of the running service, and its client
 internal/desktop/    folder updates, notifications and Dolphin's menu entry
 dolphin/             C++ plugin: icons for the state of files in Dolphin
 internal/systemd/    installs the background service (systemd user unit)
+packaging/arch/      the Arch package: program and Dolphin plugin
 ```
 
 Planned long-term shape:

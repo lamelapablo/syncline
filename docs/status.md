@@ -22,9 +22,10 @@ and sends to OneDrive what is created, edited, renamed or deleted there.
 | `syncline mount` | Works, with changes in both directions. Ctrl+C unmounts. |
 | `syncline status` | Works. Shows the progress of uploads and downloads, and what is waiting. |
 | `syncline free <path>...` | Works. Deletes downloaded copies, keeping the files on OneDrive. Also in Dolphin's menu. |
-| State icons in Dolphin | Works. `dolphin/`, a C++ plugin; needs `sudo make install`. |
+| State icons in Dolphin | Works. `dolphin/`, a C++ plugin; part of the Arch package, or `sudo make install`. |
 | `syncline keep <path>...` | Works. Downloads files or folders and always keeps them here, up to date. Also in Dolphin's menu. |
 | `syncline limit [size\|none]` | Works. Limits the space for downloaded files, 10 GB by default. |
+| Arch package | Builds and passes its tests (`packaging/arch`). |
 | `syncline service install` / `uninstall` | Works. Runs `mount` in the background from login (systemd). |
 
 ## Verified against the real account
@@ -89,6 +90,10 @@ files, 838 folders), not only in unit tests:
 - The checks on GitHub Actions (2026-12-28) pass, with the FUSE tests and the plugin.
 
 **Not verified yet:**
+
+- Installing the Arch package on a real system. It was installed and removed with
+  `pacman` in a throwaway folder, and moving the service from `~/go/bin` was rehearsed
+  with a fake home.
 
 - **Renaming in place, copying whole folders and deleting folders on the real
   OneDrive**, and what `PATCH` answers when the name is taken. Tested with real
@@ -174,8 +179,12 @@ Suggested order, each with TDD and its own commit:
 ## Next: publishing it
 
 1. ~~License, `syncline version`, checks on GitHub, guides for contributors.~~ Done.
-2. An Arch package with the program, Dolphin's plugin and the menu entry.
-3. A release workflow that runs on a version tag.
+2. ~~An Arch package with the program and Dolphin's plugin.~~ Done
+   (`packaging/arch`). It builds the checkout it is in. Dolphin's menu entries still
+   come from `syncline service install`, because they belong to each user.
+3. A release workflow that runs on a version tag. A binary to download must come
+   with the licenses of the Go libraries inside it. Then the package can go to the AUR,
+   building the release instead of the checkout.
 4. Make the repository public, and turn on private vulnerability reporting
    (Settings → Security), which `SECURITY.md` relies on.
 

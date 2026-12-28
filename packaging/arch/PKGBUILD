@@ -1,0 +1,57 @@
+# Maintainer: lamelapablo <101217621+lamelapablo@users.noreply.github.com>
+#
+# Builds the last commit of the repository it is in; changes that are not
+# committed are left out. See README.md, "Installation".
+
+_repo=$(realpath "$startdir/../..")
+
+# 0.1.0.r3.g1234567 is three commits after v0.1.0. There is no pkgver() because
+# makepkg would write its result into this file, which is in the repository.
+_version() {
+  git -C "$_repo" describe --tags --long --match 'v*' 2>/dev/null |
+    sed -E 's/^v//; s/-([0-9]+-g)/.r\1/; s/-/./g' | grep . ||
+    printf '0.0.0.r%s.g%s' "$(git -C "$_repo" rev-list --count HEAD)" "$(git -C "$_repo" rev-parse --short HEAD)"
+}
+
+pkgname=syncline
+pkgver=$(_version)
+pkgrel=1
+pkgdesc='OneDrive in a folder, with files downloaded when they are opened'
+arch=('x86_64')
+url='https://github.com/lamelapablo/syncline'
+license=('GPL-3.0-or-later')
+depends=('fuse3' 'glibc')
+# kio and qt6-base are for the plugin, which only Dolphin loads.
+makedepends=('git' 'go' 'kio' 'qt6-base')
+checkdepends=('dbus')
+optdepends=('dolphin: icons for the state of files, and menu entries')
+install=syncline.install
+source=("$pkgname::git+file://$_repo")
+sha256sums=('SKIP')
+
+prepare() {
+  cd "$pkgname"
+  go mod download -modcacherw
+}
+
+build() {
+  cd "$pkgname"
+  export CGO_CPPFLAGS="$CPPFLAGS" CGO_CFLAGS="$CFLAGS" CGO_CXXFLAGS="$CXXFLAGS" CGO_LDFLAGS="$LDFLAGS"
+  go build -buildmode=pie -trimpath -mod=readonly -modcacherw \
+    -ldflags "-linkmode=external -X main.version=v$pkgver" \
+    -o build/syncline ./cmd/syncline
+  make -C dolphin
+}
+
+check() {
+  cd "$pkgname"
+  go test ./...
+  make -C dolphin test
+}
+
+package() {
+  cd "$pkgname"
+  install -Dm755 build/syncline "$pkgdir/usr/bin/syncline"
+  make -C dolphin DESTDIR="$pkgdir" install
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

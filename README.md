@@ -33,48 +33,36 @@ Microsoft; OneDrive is a trademark of Microsoft.
 
 ## Installation
 
-There are no packages yet, so for now you build it yourself. It has been tried on
-CachyOS (based on Arch). Other distributions should work, but are untested.
+Syncline is not in any package repository yet, so for now you build it yourself.
 
-1. Install Go 1.21 or later (it downloads the version Syncline needs), Git and FUSE 3.
-   On Arch-based distributions:
+### Arch-based distributions
 
-   ```sh
-   sudo pacman -S --needed go git fuse3
-   ```
+This builds a package with the program and its icons for Dolphin, and installs it
+with `pacman`. It has been tried on CachyOS.
 
-2. Download Syncline and build it. The program goes to `~/go/bin`:
+```sh
+sudo pacman -S --needed base-devel git
+git clone https://github.com/lamelapablo/syncline.git
+cd syncline/packaging/arch
+makepkg -csi
+```
 
-   ```sh
-   git clone https://github.com/lamelapablo/syncline.git
-   cd syncline
-   go install ./cmd/syncline
-   ```
+Then sign in to your Microsoft account, and start it, now and whenever you log in.
+`~/OneDrive` must be empty or not exist:
 
-   The commands below say just `syncline`. If your shell does not find it, add
-   `~/go/bin` to your `PATH`, or write `~/go/bin/syncline`.
+```sh
+syncline login
+syncline service install
+```
 
-3. Sign in to your Microsoft account:
+Your files are now in `~/OneDrive`. Restart Dolphin to see the icons.
 
-   ```sh
-   syncline login
-   ```
-
-4. Start it, now and whenever you log in. `~/OneDrive` must be empty or not exist:
-
-   ```sh
-   syncline service install
-   ```
-
-Your files are now in `~/OneDrive`. If you use Dolphin, you can also add its
-[icons](#icons-in-dolphin).
-
-**To update**, run this in the `syncline` folder:
+**To update**, run this in `syncline/packaging/arch`:
 
 ```sh
 git pull
-go install ./cmd/syncline
-syncline service install
+makepkg -csi
+systemctl --user restart syncline
 ```
 
 **To uninstall**, first check with `syncline status` that nothing is waiting to be
@@ -82,8 +70,44 @@ uploaded. Your files stay on OneDrive.
 
 ```sh
 syncline service uninstall
+sudo pacman -R syncline
+```
+
+<details>
+<summary><b>Moving from a version installed with <code>go install</code></b></summary>
+
+Remove Dolphin's plugin first, because `pacman` does not replace files it did not
+install. From the `syncline` folder:
+
+```sh
+sudo make -C dolphin uninstall
+cd packaging/arch
+makepkg -csi
+/usr/bin/syncline service install
 rm ~/go/bin/syncline
 ```
+
+You stay signed in, and downloaded files are kept.
+
+</details>
+
+### Other distributions
+
+These should work, but are untested. You need Go 1.21 or later (it downloads the
+version Syncline needs), Git and FUSE 3 (usually a package called `fuse3`).
+
+```sh
+git clone https://github.com/lamelapablo/syncline.git
+cd syncline
+go install ./cmd/syncline
+```
+
+The program goes to `~/go/bin`. If your shell does not find `syncline`, add that
+folder to your `PATH`. Then run `syncline login` and `syncline service install`, as
+above. The [icons for Dolphin](#icons-in-dolphin) are installed separately.
+
+To update, run `git pull`, `go install ./cmd/syncline` and `syncline service install`.
+To uninstall, run `syncline service uninstall` and delete `~/go/bin/syncline`.
 
 ## Usage
 
@@ -158,9 +182,10 @@ changes it, `syncline limit none` removes it, and `syncline limit` shows it, wit
 A plugin shows where the content of each file is: a cloud (only on OneDrive), a
 green check on white (also on this computer), a white check on green (always kept on
 this computer) or arrows (being transferred, or waiting for it). A folder shows a
-cloud if anything in it is only on OneDrive, or if it is empty. The plugin
-is written in C++, the only language Dolphin accepts, and is installed for the
-whole system:
+cloud if anything in it is only on OneDrive, or if it is empty.
+
+The Arch package includes it. Otherwise, install it for the whole system. It is
+written in C++, the only language Dolphin accepts:
 
 ```sh
 cd dolphin
@@ -188,7 +213,7 @@ own first: only one can run at a time.
 | See whether it runs | `systemctl --user status syncline` |
 | Read its messages | `journalctl --user -u syncline` |
 | Stop it until the next login | `systemctl --user stop syncline` |
-| Remove it | `~/go/bin/syncline service uninstall` |
+| Remove it | `syncline service uninstall` |
 
 On **WSL**, services do not keep the virtual machine running: Windows may shut
 it down once no Linux program is open, and OneDrive with it.
