@@ -25,7 +25,7 @@ and sends to OneDrive what is created, edited, renamed or deleted there.
 | State icons in Dolphin | Works. `dolphin/`, a C++ plugin; part of the Arch package, or `sudo make install`. |
 | `syncline keep <path>...` | Works. Downloads files or folders and always keeps them here, up to date. Also in Dolphin's menu. |
 | `syncline limit [size\|none]` | Works. Limits the space for downloaded files, 10 GB by default. |
-| Arch package | Builds and passes its tests (`packaging/arch`). |
+| Arch package | Works (`packaging/arch`). Has the program and Dolphin's plugin. |
 | `syncline service install` / `uninstall` | Works. Runs `mount` in the background from login (systemd). |
 
 ## Verified against the real account
@@ -88,12 +88,10 @@ files, 838 folders), not only in unit tests:
 - *Always keep on this device* (2026-12-27, WSL2) worked on the folder `testing` of the
   real OneDrive. Freeing it afterwards removed the mark and the downloads.
 - The checks on GitHub Actions (2026-12-28) pass, with the FUSE tests and the plugin.
+- The Arch package (2026-12-28, WSL2) was installed over a version from `go install`,
+  and the service moved to it.
 
 **Not verified yet:**
-
-- Installing the Arch package on a real system. It was installed and removed with
-  `pacman` in a throwaway folder, and moving the service from `~/go/bin` was rehearsed
-  with a fake home.
 
 - **Renaming in place, copying whole folders and deleting folders on the real
   OneDrive**, and what `PATCH` answers when the name is taken. Tested with real

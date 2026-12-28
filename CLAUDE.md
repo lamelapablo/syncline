@@ -59,7 +59,7 @@ Testing conventions:
 
 ### Checks before every commit
 
-```sh
+```bash
 gofmt -l .        # must print nothing
 go vet ./...
 go test -race ./... # race detector on: the code is meant for concurrent use

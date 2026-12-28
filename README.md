@@ -40,7 +40,7 @@ Syncline is not in any package repository yet, so for now you build it yourself.
 This builds a package with the program and its icons for Dolphin, and installs it
 with `pacman`. It has been tried on CachyOS.
 
-```sh
+```bash
 sudo pacman -S --needed base-devel git
 git clone https://github.com/lamelapablo/syncline.git
 cd syncline/packaging/arch
@@ -50,7 +50,7 @@ makepkg -csi
 Then sign in to your Microsoft account, and start it, now and whenever you log in.
 `~/OneDrive` must be empty or not exist:
 
-```sh
+```bash
 syncline login
 syncline service install
 ```
@@ -59,7 +59,7 @@ Your files are now in `~/OneDrive`. Restart Dolphin to see the icons.
 
 **To update**, run this in `syncline/packaging/arch`:
 
-```sh
+```bash
 git pull
 makepkg -csi
 systemctl --user restart syncline
@@ -68,7 +68,7 @@ systemctl --user restart syncline
 **To uninstall**, first check with `syncline status` that nothing is waiting to be
 uploaded. Your files stay on OneDrive.
 
-```sh
+```bash
 syncline service uninstall
 sudo pacman -R syncline
 ```
@@ -79,7 +79,7 @@ sudo pacman -R syncline
 Remove Dolphin's plugin first, because `pacman` does not replace files it did not
 install. From the `syncline` folder:
 
-```sh
+```bash
 sudo make -C dolphin uninstall
 cd packaging/arch
 makepkg -csi
@@ -96,7 +96,7 @@ You stay signed in, and downloaded files are kept.
 These should work, but are untested. You need Go 1.21 or later (it downloads the
 version Syncline needs), Git and FUSE 3 (usually a package called `fuse3`).
 
-```sh
+```bash
 git clone https://github.com/lamelapablo/syncline.git
 cd syncline
 go install ./cmd/syncline
@@ -111,7 +111,7 @@ To uninstall, run `syncline service uninstall` and delete `~/go/bin/syncline`.
 
 ## Usage
 
-```sh
+```bash
 syncline login        # sign in to your Microsoft account
 syncline whoami       # show the signed-in account
 syncline ls [path]    # list files in a OneDrive folder (default: /)
@@ -128,11 +128,19 @@ syncline help         # show help
 
 Exit codes: `0` success, `1` the command failed, `2` invalid usage.
 
-`syncline login` prints a URL and a code. Open the URL in any browser, enter
+### Signing in
+
+```bash
+syncline login
+```
+
+It prints a URL and a code. Open the URL in any browser, enter
 the code and sign in. The token is saved to `~/.config/syncline/token.json`
 (readable only by you); delete that file to sign out.
 
-`syncline mount` keeps the drive's metadata (names, sizes, dates) in
+### Where things are kept
+
+Syncline keeps the drive's metadata (names, sizes, dates) in
 `~/.local/state/syncline/state.db` and downloaded contents in
 `~/.cache/syncline/`. Browsing never waits for the network; opening a file
 that is not cached yet downloads it first. `~/OneDrive` must be empty before
@@ -144,7 +152,13 @@ and therefore download, every file.
 
 If Syncline is killed without unmounting, the folder stays "mounted" with
 nothing behind it ("Transport endpoint is not connected"). The next `mount`
-fixes it; to do it by hand, run `fusermount3 -uz ~/OneDrive`.
+fixes it. To do it by hand:
+
+```bash
+fusermount3 -uz ~/OneDrive
+```
+
+### Uploads and downloads
 
 New files and changes are uploaded about two seconds after you save. Large files
 are sent in parts, so a lost connection does not start them over; stopping
@@ -154,28 +168,50 @@ file also changed on OneDrive, both versions are kept, yours as
 `name (conflict YYYY-MM-DD).ext`, and a desktop notification tells you. Plasma
 shows those by itself; without a desktop you need a program such as `dunst`.
 
-`syncline status` shows the progress of uploads and downloads, and what is
-waiting to be uploaded. To follow it: `watch -n 1 syncline status`.
+To see the progress, and what is waiting to be uploaded:
 
-`syncline free ~/OneDrive/Videos` frees disk space: it deletes the downloaded
-copies of what is there, which stays on OneDrive and is downloaded again when
-opened. `syncline free ~/OneDrive` does it for everything. Files with changes not
-uploaded yet are left alone. In Dolphin, right-click and choose *Free up space
+```bash
+syncline status
+watch -n 1 syncline status   # keep it on screen, until Ctrl+C
+```
+
+### Freeing up space
+
+```bash
+syncline free ~/OneDrive/Videos   # one folder
+syncline free ~/OneDrive          # everything
+```
+
+This deletes the downloaded copies of what is there, which stays on OneDrive and is
+downloaded again when opened. Files with changes not uploaded yet are left alone. In Dolphin, right-click and choose *Free up space
 (OneDrive)*; `syncline service install` adds it, and a notification shows the result.
 KDE cannot limit it to one folder, so it also appears elsewhere, where it does
 nothing. **Deleting a file in `~/OneDrive` is different: it
 deletes it from OneDrive too.**
 
-`syncline keep ~/OneDrive/Documents` does the opposite: it downloads the folder and
+### Always keeping files here
+
+```bash
+syncline keep ~/OneDrive/Documents
+```
+
+This does the opposite: it downloads the folder and
 always keeps it on this computer, up to date and with what is added later, so it
 works without internet. In Dolphin, it is *Always keep on this device (OneDrive)*.
 Freeing it undoes this, also for just one file of a folder that is kept. It refuses
 if less than 1 GB of the disk would stay free.
 
+### Limiting the space
+
+```bash
+syncline limit         # show the limit and the space in use
+syncline limit 20GB    # change it
+syncline limit none    # remove it
+```
+
 Downloaded files may take up 10 GB, without counting those always kept. Beyond
-that, those opened longest ago are freed, about once a minute. `syncline limit 20GB`
-changes it, `syncline limit none` removes it, and `syncline limit` shows it, with the space in use. It is kept in
-`~/.config/syncline/config.json`, and applies without restarting.
+that, those opened longest ago are freed, about once a minute. The limit
+is kept in `~/.config/syncline/config.json`, and applies without restarting.
 
 ### Icons in Dolphin
 
@@ -187,7 +223,7 @@ cloud if anything in it is only on OneDrive, or if it is empty.
 The Arch package includes it. Otherwise, install it for the whole system. It is
 written in C++, the only language Dolphin accepts:
 
-```sh
+```bash
 cd dolphin
 make
 sudo make install     # sudo make uninstall removes it
@@ -203,17 +239,23 @@ need a connection. Deleted files go to OneDrive's recycle bin.
 
 ### In the background
 
-`syncline service install` adds a systemd user service, so that no terminal has
+```bash
+syncline service install
+```
+
+This adds a systemd user service, so that no terminal has
 to stay open. It starts when you log in and restarts if it fails. It needs an
 [installed](#installation) program, not `go run`. Stop a `syncline mount` of your
 own first: only one can run at a time.
 
-| To | Run |
-| --- | --- |
-| See whether it runs | `systemctl --user status syncline` |
-| Read its messages | `journalctl --user -u syncline` |
-| Stop it until the next login | `systemctl --user stop syncline` |
-| Remove it | `syncline service uninstall` |
+To look after it:
+
+```bash
+systemctl --user status syncline   # see whether it runs
+journalctl --user -u syncline      # read its messages
+systemctl --user stop syncline     # stop it until the next login
+syncline service uninstall         # remove it
+```
 
 On **WSL**, services do not keep the virtual machine running: Windows may shut
 it down once no Linux program is open, and OneDrive with it.
@@ -228,7 +270,7 @@ it down once no Linux program is open, and OneDrive with it.
 
 On Arch-based distributions (such as CachyOS):
 
-```sh
+```bash
 sudo pacman -S go golangci-lint fuse3
 ```
 
@@ -238,7 +280,7 @@ sudo pacman -S go golangci-lint fuse3
    (`sudo pacman -S git github-cli`).
 2. Sign in to GitHub and clone:
 
-   ```sh
+   ```bash
    gh auth login
    gh repo clone lamelapablo/syncline ~/Projects/syncline
    ```
@@ -248,7 +290,7 @@ sudo pacman -S go golangci-lint fuse3
 4. Open the folder in VS Code and install the recommended extensions.
 5. Check that everything builds and passes:
 
-   ```sh
+   ```bash
    gofmt -l . && go vet ./... && golangci-lint run && go test -race ./...
    ```
 
@@ -298,7 +340,7 @@ Run all of these from the repository root.
 
 ### Before every commit
 
-```sh
+```bash
 gofmt -l . && go vet ./... && golangci-lint run && go test -race ./...
 ```
 

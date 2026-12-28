@@ -4,7 +4,7 @@ The project follows test-driven development: every behavior starts as a
 failing test. Unit tests never touch the real network, clock or terminal, so
 they are fast and give the same result every time.
 
-```sh
+```bash
 go test ./...          # all tests
 go test -v ./...       # list every test and subtest
 go test -race ./...    # also detect data races
