@@ -183,9 +183,9 @@ Suggested order, each with TDD and its own commit:
 3. ~~A release workflow that runs on a version tag.~~ Done: see
    [`releasing.md`](releasing.md). Rehearsed on GitHub (2026-12-28) with a draft; no
    version is published yet, and `CHANGELOG.md` has the notes for `v0.1.0`.
-4. Make the repository public, and turn on private vulnerability reporting
-   (Settings → Security), which `SECURITY.md` relies on. The logo comes from Google
-   Gemini, whose terms (read on 2026-12-28) leave its use to whoever generated it.
+4. ~~Make the repository public, with private vulnerability reporting.~~ Done
+   (2026-12-28). The logo comes from Google Gemini, whose terms (read that day) leave
+   its use to whoever generated it.
 5. Tag `v0.1.0`, and explain in the README how to install the package from the
    releases page.
 6. Send the package to the AUR, building the release instead of the checkout.
