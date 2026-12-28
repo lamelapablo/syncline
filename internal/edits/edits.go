@@ -83,6 +83,10 @@ type workingCopy struct {
 	dropped bool       // the file was deleted; only open handles use it
 	changes int        // identifies its latest change; see countChange
 	sending bool       // an upload is under way
+
+	// Uploads in a row that arrived different; see Uploader.arrived.
+	damaged     int
+	damagedHash string // of what OneDrive had after the last one
 }
 
 // DefaultDir returns the folder for working copies next to the state database

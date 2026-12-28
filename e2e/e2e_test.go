@@ -90,6 +90,21 @@ func TestFilesAreDownloadedWhenOpened(t *testing.T) {
 	}
 }
 
+func TestDamagedDownloadIsRepeated(t *testing.T) {
+	requireTools(t)
+	t.Parallel()
+	drive := newOneDrive(map[string]string{"a.txt": "one"})
+	drive.damage = 1
+	c := newComputer(t, drive)
+	c.start()
+	if got := c.read("a.txt"); got != "one" {
+		t.Errorf("a.txt = %q, want %q", got, "one")
+	}
+	if n := drive.downloaded("a.txt"); n != 2 {
+		t.Errorf("downloads = %d, want 2", n)
+	}
+}
+
 func TestChangesReachOneDrive(t *testing.T) {
 	requireTools(t)
 	t.Parallel()

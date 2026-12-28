@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/lamelapablo/syncline/internal/graph"
 )
 
 // The hosts that Syncline talks to. The last two have made-up names: OneDrive
@@ -43,6 +45,7 @@ type oneDrive struct {
 	polls    int                         // how often the sign-in was asked for
 
 	downloads       map[string]int // by path
+	damage          int            // how many downloads are to arrive damaged
 	sessionsStarted int
 	// onFragment, if set, is called with the number of each fragment, from 1.
 	// If it returns false, the connection breaks after half of the fragment.
@@ -231,7 +234,12 @@ func (d *oneDrive) json(it *item) map[string]any {
 	if it.folder {
 		out["folder"] = map[string]any{"childCount": len(d.children(it.id))}
 	} else {
-		out["file"] = map[string]any{"mimeType": "application/octet-stream"}
+		var hash graph.QuickXor
+		_, _ = hash.Write(it.content)
+		out["file"] = map[string]any{
+			"mimeType": "application/octet-stream",
+			"hashes":   map[string]any{"quickXorHash": hash.Sum()},
+		}
 	}
 	if it.id == "root" {
 		out["root"] = map[string]any{}
@@ -265,7 +273,12 @@ func (d *oneDrive) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case downloadHost:
 		it := d.items[strings.TrimPrefix(r.URL.Path, "/")]
 		d.downloads[d.path(it)]++
-		_, _ = w.Write(it.content)
+		content := slices.Clone(it.content)
+		if d.damage > 0 {
+			d.damage--
+			content[0]++
+		}
+		_, _ = w.Write(content)
 	case uploadHost:
 		d.serveUpload(w, r, body)
 	}
@@ -418,14 +431,16 @@ func (d *oneDrive) serveItem(w http.ResponseWriter, r *http.Request, p string, b
 	}
 	switch r.Method + " " + action {
 	case "GET ":
-		reply(w, http.StatusOK, d.json(it))
+		out := d.json(it)
+		if !it.folder {
+			out["@microsoft.graph.downloadUrl"] = "https://" + downloadHost + "/" + it.id
+		}
+		reply(w, http.StatusOK, out)
 	case "DELETE ":
 		d.delete(it)
 		w.WriteHeader(http.StatusNoContent)
 	case "PATCH ":
 		d.servePatch(w, it, body)
-	case "GET content":
-		http.Redirect(w, r, "https://"+downloadHost+"/"+it.id, http.StatusFound)
 	case "PUT content":
 		d.write(it, body)
 		reply(w, http.StatusOK, d.json(it))

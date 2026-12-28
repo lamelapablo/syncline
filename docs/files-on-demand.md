@@ -159,6 +159,10 @@ flowchart TD
 - **Never uploaded half written.** Files open for writing are skipped.
 - **Saved during its own upload:** the revision no longer matches, so the file
   stays pending, now based on the version just uploaded.
+- **Checked with a hash** (`Uploader.arrived`). If OneDrive ends up with another content,
+  the change stays pending and is sent again, as if the file had been saved once more.
+  Some SharePoint libraries change documents when they arrive, so the same result twice,
+  or three uploads in a row, is accepted.
 - **Uploads and refreshes take turns** (`Edits.structure`). A listing fetched
   before an upload and applied after it would bring back the old version.
 - **The date stays.** OneDrive dates an upload when it arrives, and an editor
@@ -258,6 +262,10 @@ Contents live in `~/.cache/syncline/<hash of item ID>/<hash of cTag>`.
   each with a `done` channel that is closed when it finishes.
 - **Waiting respects your context.** A waiter whose request is canceled
   stops waiting without disturbing the download.
+- **Damaged content is never opened.** If a download does not have the hash that OneDrive
+  gives, it is repeated, up to three times in all. If the same content arrives twice, it
+  is accepted: the way here did not damage it. OneDrive is known to give wrong hashes for
+  some files that it changed itself, and nobody could open them otherwise.
 - **Refreshes clean up.** `meta.Refresher` reports which files changed and
   which were removed, and the service drops their cached contents.
 - **A limit, 10 GB by default.** Once a minute the service checks it, and

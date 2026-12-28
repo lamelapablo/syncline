@@ -40,6 +40,9 @@ type fakeDrive struct {
 	canceled   int
 
 	dateErr error
+
+	// alter, if set, returns what is stored instead of the content of upload n.
+	alter func(n int, content string) string
 }
 
 type fakeSession struct {
@@ -156,7 +159,14 @@ func (d *fakeDrive) receive(id, parent, name string, r io.Reader) (graph.DriveIt
 		return graph.DriveItem{}, err
 	}
 	d.uploads++
-	d.put(id, parent, name, "up-"+string(rune('0'+d.uploads)), string(data))
+	content := string(data)
+	if d.alter != nil {
+		content = d.alter(d.uploads, content)
+	}
+	d.put(id, parent, name, "up-"+string(rune('0'+d.uploads)), content)
+	var hash graph.QuickXor
+	_, _ = hash.Write([]byte(content))
+	d.items[id].File.Hashes.QuickXorHash = hash.Sum()
 	if d.onUpload != nil {
 		d.onUpload()
 	}

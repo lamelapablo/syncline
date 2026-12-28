@@ -6,6 +6,8 @@ from here: see [docs/releasing.md](docs/releasing.md).
 ## Unreleased
 
 - A file opened by several programs at once is no longer downloaded twice now and then.
+- Every download and upload is checked, and repeated if the file arrived damaged.
+- The log no longer shows the address of a file whose download failed.
 
 ## v0.1.0
 

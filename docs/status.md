@@ -207,7 +207,7 @@ Decided on 2026-12-28, now that others may use Syncline:
 2. ~~End-to-end tests: the real `syncline` program against a fake OneDrive, which can also
    fail on purpose.~~ Done, in `e2e/` (see [testing](testing.md)): signing in, opening,
    creating, editing, renaming, moving and deleting files, changes from another device,
-   a conflict, a lost connection, and a restart with changes not sent yet. Not covered:
+   a conflict, a damaged download, a lost connection, and a restart with changes not sent yet. Not covered:
    `free`, `keep` and `limit`, and the refresh every minute.
 3. The same against the real OneDrive before each version, with an account only for tests.
 4. A reviewer bot for pull requests. Not chosen yet.
@@ -220,7 +220,8 @@ Ideas from [abraunegg/onedrive](https://github.com/abraunegg/onedrive), the best
 client for Linux, which copies whole files and has no files on demand (looked at on
 2026-12-28), in suggested order:
 
-1. **Check downloads and uploads** against the hash that OneDrive gives (`quickXorHash`).
+1. ~~**Check downloads and uploads** against the hash that OneDrive gives
+   (`quickXorHash`).~~ Done, with tests only: not tried yet with the real OneDrive.
 2. **Stop a mass deletion**, such as an accidental `rm -r`, and ask first. Theirs starts
    at 1000 items.
 3. **Learn of changes at once** with OneDrive's WebSocket notifications, instead of
