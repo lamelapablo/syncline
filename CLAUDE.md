@@ -67,6 +67,13 @@ golangci-lint run # config in .golangci.yml
 make -C dolphin test # only if dolphin/ or internal/ipc changed
 ```
 
+GitHub Actions runs the same (`.github/workflows/checks.yml`); keep both in step.
+
+### Versions and license
+
+- Semantic versioning, from Git tags such as `v0.1.0`. `syncline version` shows it.
+- GPL-3.0-or-later. New dependencies must have a compatible license.
+
 ## Go practices
 
 - Standard layout: `cmd/syncline` holds only a thin `main`; all logic lives

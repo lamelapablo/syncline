@@ -7,6 +7,14 @@ A two-way OneDrive sync client for Linux, written in Go.
 > Files On-Demand on Windows. You can create, edit, rename and delete
 > files and folders.
 
+> [!WARNING]
+> **This is beta software and it changes your real OneDrive:** deleting a file in
+> `~/OneDrive` deletes it there too. Keep a backup of what matters. OneDrive's
+> recycle bin keeps deleted files for a while.
+
+Syncline is an independent project. It is not made, endorsed or supported by
+Microsoft; OneDrive is a trademark of Microsoft.
+
 ## Goals
 
 - Keep a local folder and OneDrive in sync in both directions.
@@ -30,6 +38,7 @@ syncline keep <path>...      # download files or folders and always keep them he
 syncline limit [size|none]   # show or set the space for downloaded files
 syncline service install     # keep it mounted in the background, from login
 syncline service uninstall   # stop that and remove it
+syncline version      # show the version
 syncline help         # show help
 ```
 
@@ -221,6 +230,9 @@ gofmt -l . && go vet ./... && golangci-lint run && go test -race ./...
 
 - **Test-driven development:** write a failing test, make it pass with the
   simplest code, then refactor.
+- **Checks on GitHub:** [`checks.yml`](.github/workflows/checks.yml) runs all of the above,
+  the plugin's tests and a search for known vulnerabilities on every push to `main`
+  and every pull request.
 - **Small commits** using [Conventional Commits](https://www.conventionalcommits.org/),
   for example `feat(auth): request device code` or `test(cli): cover unknown commands`.
 
@@ -247,3 +259,17 @@ internal/desktop/ Dolphin's menu, desktop notifications, Dolphin updates
 Code under `internal/` cannot be imported by other modules.
 
 For how the code works, with diagrams, see [`docs/`](docs/README.md).
+
+## Contributing
+
+Bug reports and pull requests are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Report security problems in private, as [`SECURITY.md`](SECURITY.md) explains.
+
+## License
+
+Copyright (C) 2026 the Syncline authors.
+
+Syncline is free software: you can redistribute it and/or modify it under the terms
+of the GNU General Public License as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version. It comes
+without any warranty. See [`LICENSE`](LICENSE).
