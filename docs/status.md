@@ -90,6 +90,8 @@ files, 838 folders), not only in unit tests:
 - The checks on GitHub Actions (2026-12-28) pass, with the FUSE tests and the plugin.
 - The Arch package (2026-12-28, WSL2) was installed over a version from `go install`,
   and the service moved to it.
+- `v0.1.0` from the releases page on the CachyOS laptop with Plasma (2026-12-28): it
+  works in general use. The items below were not tried one by one.
 
 **Not verified yet:**
 
@@ -198,5 +200,16 @@ Suggested order, each with TDD and its own commit:
 
 ## Later stages
 
-See the roadmap in [`CLAUDE.md`](../CLAUDE.md): offline control and cache
-limits, and a GUI.
+See the roadmap in [`CLAUDE.md`](../CLAUDE.md): a GUI.
+
+Ideas from [abraunegg/onedrive](https://github.com/abraunegg/onedrive), the best known
+client for Linux, which copies whole files and has no files on demand (looked at on
+2026-12-28), in suggested order:
+
+1. **Check downloads and uploads** against the hash that OneDrive gives (`quickXorHash`).
+2. **Stop a mass deletion**, such as an accidental `rm -r`, and ask first. Theirs starts
+   at 1000 items.
+3. **Learn of changes at once** with OneDrive's WebSocket notifications, instead of
+   asking every minute. Check first that personal accounts have them.
+4. **Names with `_vti_`**, which OneDrive refuses. The others it refuses are covered.
+5. **Shared folders**, then SharePoint libraries and more than one account.
