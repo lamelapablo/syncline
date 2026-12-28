@@ -118,16 +118,9 @@ func (c *Cache) Get(ctx context.Context, id, ctag string) (string, error) {
 		return path, nil
 	}
 
-	c.mu.Lock()
-	dl, running := c.inflight[path]
-	if !running {
-		dl = &download{id: id, done: make(chan struct{})}
-		c.inflight[path] = dl
-	}
-	c.mu.Unlock()
-
-	if !running {
-		// We are the first caller: download, then tell everyone waiting.
+	dl, first := c.join(id, path)
+	if first {
+		// Download, then tell everyone waiting.
 		dl.err = c.fetch(ctx, dl, path)
 		c.mu.Lock()
 		delete(c.inflight, path)
@@ -148,6 +141,24 @@ func (c *Cache) Get(ctx context.Context, id, ctag string) (string, error) {
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}
+}
+
+// join returns the download of path to wait for. If first is true there was none,
+// and the caller must do it.
+func (c *Cache) join(id, path string) (dl *download, first bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if dl, running := c.inflight[path]; running {
+		return dl, false
+	}
+	dl = &download{id: id, done: make(chan struct{})}
+	// Another caller may have finished since this one looked for the file.
+	if _, err := os.Stat(path); err == nil {
+		close(dl.done)
+		return dl, false
+	}
+	c.inflight[path] = dl
+	return dl, true
 }
 
 // Remove drops every cached version of the item.

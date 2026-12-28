@@ -29,8 +29,8 @@ first, such as `v0.2.0-rc1`, is published as a pre-release.
 
 ## Steps
 
-1. Add a `## v0.2.0` section at the top of [`CHANGELOG.md`](../CHANGELOG.md), written
-   for users. Commit it, push it, and wait for the checks to pass.
+1. In [`CHANGELOG.md`](../CHANGELOG.md), written for users, rename the `## Unreleased`
+   section to `## v0.2.0`. Commit it, push it, and wait for the checks to pass.
 2. Optional: rehearse it. This leaves a draft release that only maintainers see.
    Delete the draft afterwards.
 

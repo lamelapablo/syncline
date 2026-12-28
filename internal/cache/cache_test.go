@@ -137,6 +137,26 @@ func TestGetConcurrentCallersShareOneDownload(t *testing.T) {
 	}
 }
 
+// A caller may see that the file is missing just before another one finishes
+// downloading it.
+func TestJoinAfterTheDownloadFinished(t *testing.T) {
+	c := newTestCache(t, &fakeRemote{contents: map[string]string{"a": "shared"}})
+	path, err := c.Get(context.Background(), "a", "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	dl, first := c.join("a", path)
+	if first {
+		t.Fatal("join() starts another download, want the finished one")
+	}
+	select {
+	case <-dl.done:
+	default:
+		t.Error("join() returned a download in progress, want a finished one")
+	}
+}
+
 func TestGetFailureIsNotCached(t *testing.T) {
 	remote := &fakeRemote{contents: map[string]string{"a": "data"}, fail: errors.New("offline")}
 	c := newTestCache(t, remote)

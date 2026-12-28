@@ -3,6 +3,10 @@
 What changes in each version, for those who use Syncline. The release takes its notes
 from here: see [docs/releasing.md](docs/releasing.md).
 
+## Unreleased
+
+- A file opened by several programs at once is no longer downloaded twice now and then.
+
 ## v0.1.0
 
 The first version. **It is beta software and changes your real OneDrive**: deleting a
