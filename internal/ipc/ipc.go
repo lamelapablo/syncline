@@ -12,6 +12,7 @@ import (
 
 	"github.com/lamelapablo/syncline/internal/edits"
 	"github.com/lamelapablo/syncline/internal/mount"
+	"github.com/lamelapablo/syncline/internal/state"
 )
 
 // How to find Syncline on the bus. The 1 is the version of the interface: once
@@ -23,14 +24,23 @@ const (
 	interfaceName = busName
 )
 
-// answerTimeout limits how long the service takes to answer.
-const answerTimeout = 5 * time.Second
+// How long the service may take to answer.
+const (
+	answerTimeout = 5 * time.Second
+	freeTimeout   = time.Minute // it may go through the whole drive
+)
+
+// errNotFound is the D-Bus name of state.ErrNotFound.
+const errNotFound = interfaceName + ".Error.NotFound"
 
 // ErrNotRunning means no Syncline answers on the bus.
 var ErrNotRunning = errors.New("syncline is not running")
 
-// StatusFunc returns what Syncline is doing.
-type StatusFunc func(ctx context.Context) (mount.Status, error)
+// Service is what other programs can ask for. *mount.Service implements it.
+type Service interface {
+	Status(ctx context.Context) (mount.Status, error)
+	Free(ctx context.Context, path string) (mount.Freed, error)
+}
 
 // Bus is a D-Bus. Its zero value is the user's.
 type Bus struct {
@@ -51,16 +61,16 @@ func (b Bus) connect(ctx context.Context) (*dbus.Conn, error) {
 	return conn, nil
 }
 
-// Serve answers other programs in the background, using status, until stop is
-// called.
-func (b Bus) Serve(status StatusFunc) (stop func() error, err error) {
+// Serve passes the requests of other programs on to service, in the background,
+// until stop is called.
+func (b Bus) Serve(service Service) (stop func() error, err error) {
 	conn, err := b.connect(context.Background())
 	if err != nil {
 		return nil, err
 	}
 	// Export before taking the name: whoever sees the name can call at once.
-	if err := conn.Export(service{status}, objectPath, interfaceName); err != nil {
-		return nil, errors.Join(fmt.Errorf("offering the status on D-Bus: %w", err), conn.Close())
+	if err := conn.Export(exported{service}, objectPath, interfaceName); err != nil {
+		return nil, errors.Join(fmt.Errorf("offering the service on D-Bus: %w", err), conn.Close())
 	}
 	reply, err := conn.RequestName(busName, dbus.NameFlagDoNotQueue)
 	if err == nil && reply != dbus.RequestNameReplyPrimaryOwner {
@@ -72,42 +82,77 @@ func (b Bus) Serve(status StatusFunc) (stop func() error, err error) {
 	return conn.Close, nil
 }
 
-// service has the methods that D-Bus offers: all the exported ones.
-type service struct {
-	status StatusFunc
+// exported has the methods that D-Bus offers: all the exported ones.
+type exported struct {
+	service Service
 }
 
 // Status returns the uploads and the downloads under way, as name, bytes done
 // and size, and the names of the files that wait to be uploaded.
-func (s service) Status() (uploading, downloading []edits.Transfer, waiting []string, _ *dbus.Error) {
+func (e exported) Status() (uploading, downloading []edits.Transfer, waiting []string, _ *dbus.Error) {
 	ctx, cancel := context.WithTimeout(context.Background(), answerTimeout)
 	defer cancel()
-	st, err := s.status(ctx)
+	st, err := e.service.Status(ctx)
 	if err != nil {
 		return nil, nil, nil, dbus.MakeFailedError(err)
 	}
 	return st.Uploading, st.Downloading, st.Waiting, nil
 }
 
+// Free deletes the downloaded content of what is at path on the drive. It
+// returns how many files that were, their size in bytes, and how many files
+// were left alone because they are being transferred.
+func (e exported) Free(path string) (files, bytes, busy int64, _ *dbus.Error) {
+	ctx, cancel := context.WithTimeout(context.Background(), freeTimeout)
+	defer cancel()
+	freed, err := e.service.Free(ctx, path)
+	if errors.Is(err, state.ErrNotFound) {
+		return 0, 0, 0, dbus.NewError(errNotFound, []any{err.Error()})
+	}
+	if err != nil {
+		return 0, 0, 0, dbus.MakeFailedError(err)
+	}
+	return freed.Files, freed.Bytes, freed.Busy, nil
+}
+
 // Status asks the running Syncline what it is doing.
 func (b Bus) Status(ctx context.Context) (mount.Status, error) {
+	var st mount.Status
+	err := b.call(ctx, "Status", nil, &st.Uploading, &st.Downloading, &st.Waiting)
+	return st, err
+}
+
+// Free asks the running Syncline to delete the downloaded content of a file or
+// folder; see mount.Service.Free.
+func (b Bus) Free(ctx context.Context, path string) (mount.Freed, error) {
+	var f mount.Freed
+	err := b.call(ctx, "Free", []any{path}, &f.Files, &f.Bytes, &f.Busy)
+	return f, err
+}
+
+// call calls a method of the running Syncline and stores what it returns in
+// results.
+func (b Bus) call(ctx context.Context, method string, args []any, results ...any) error {
 	conn, err := b.connect(ctx)
 	if err != nil {
-		return mount.Status{}, err
+		return err
 	}
 	defer func() { _ = conn.Close() }() // the answer is what matters
 
-	var st mount.Status
 	err = conn.Object(busName, objectPath).
-		CallWithContext(ctx, interfaceName+".Status", dbus.FlagNoAutoStart).
-		Store(&st.Uploading, &st.Downloading, &st.Waiting)
+		CallWithContext(ctx, interfaceName+"."+method, dbus.FlagNoAutoStart, args...).
+		Store(results...)
 	var busErr dbus.Error
-	if errors.As(err, &busErr) &&
-		(busErr.Name == "org.freedesktop.DBus.Error.ServiceUnknown" || busErr.Name == "org.freedesktop.DBus.Error.NameHasNoOwner") {
-		return mount.Status{}, ErrNotRunning
+	if errors.As(err, &busErr) {
+		switch busErr.Name {
+		case "org.freedesktop.DBus.Error.ServiceUnknown", "org.freedesktop.DBus.Error.NameHasNoOwner":
+			return ErrNotRunning
+		case errNotFound:
+			return state.ErrNotFound
+		}
 	}
 	if err != nil {
-		return mount.Status{}, fmt.Errorf("asking Syncline: %w", err)
+		return fmt.Errorf("asking Syncline: %w", err)
 	}
-	return st, nil
+	return nil
 }

@@ -132,6 +132,35 @@ func (c *Cache) Remove(id string) error {
 	return os.RemoveAll(c.itemDir(id))
 }
 
+// ErrDownloading means the item was left alone because it is being downloaded.
+var ErrDownloading = errors.New("the file is being downloaded")
+
+// Free drops every cached version of the item, unless it is being downloaded,
+// and returns how many bytes they took up.
+func (c *Cache) Free(id string) (int64, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock() // no download can start meanwhile
+	for _, d := range c.inflight {
+		if d.id == id {
+			return 0, ErrDownloading
+		}
+	}
+	entries, err := os.ReadDir(c.itemDir(id))
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var size int64
+	for _, e := range entries {
+		if info, err := e.Info(); err == nil { // else it is gone already
+			size += info.Size()
+		}
+	}
+	return size, os.RemoveAll(c.itemDir(id))
+}
+
 // Adopt moves the file at src into the cache as the content of the item's
 // version ctag, replacing older versions. It saves downloading what was just
 // uploaded. src must be on the same filesystem as the cache.

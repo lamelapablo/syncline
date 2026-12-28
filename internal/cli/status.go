@@ -19,8 +19,7 @@ func (a *App) runStatus(ctx context.Context, args []string) int {
 	}
 	s, err := a.Status(ctx)
 	if errors.Is(err, ipc.ErrNotRunning) {
-		fmt.Fprintln(a.Stderr, "status: Syncline is not running; start it with 'syncline service install' or 'syncline mount'")
-		return ExitError
+		return a.notRunning("status")
 	}
 	if err != nil {
 		return a.fail(ctx, "status", err)

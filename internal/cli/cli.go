@@ -11,7 +11,7 @@ import (
 
 	"github.com/lamelapablo/syncline/internal/auth"
 	"github.com/lamelapablo/syncline/internal/graph"
-	"github.com/lamelapablo/syncline/internal/ipc"
+	"github.com/lamelapablo/syncline/internal/mount"
 )
 
 // Exit codes returned by Run.
@@ -29,6 +29,9 @@ Commands:
   ls [path]    list files in a OneDrive folder (default: /)
   mount        show OneDrive in ~/OneDrive, downloading files when opened
   status       show what is being uploaded and downloaded
+  free <path>...
+               delete the downloaded copy of files or folders in
+               ~/OneDrive, keeping them on OneDrive
   service install | uninstall
                keep it mounted in the background, from login
   help         show this help
@@ -52,8 +55,11 @@ type App struct {
 	Graph  GraphAPI      // used by whoami and ls
 	Mount  MountFunc     // used by mount
 
-	Background Background     // used by service
-	Status     ipc.StatusFunc // used by status
+	Background Background // used by service
+
+	// Requests to the running service.
+	Status func(ctx context.Context) (mount.Status, error)             // used by status
+	Free   func(ctx context.Context, path string) (mount.Freed, error) // used by free
 
 	SyncRoot string // local sync folder, shown in messages
 
@@ -81,6 +87,8 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return a.runMount(ctx, rest)
 	case "status":
 		return a.runStatus(ctx, rest)
+	case "free":
+		return a.runFree(ctx, rest)
 	case "service":
 		return a.runService(ctx, rest)
 	case "ls":

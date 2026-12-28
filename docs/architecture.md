@@ -220,3 +220,7 @@ sequenceDiagram
   same one.
 - **Without Go:** `busctl --user call io.github.lamelapablo.Syncline1
   /io/github/lamelapablo/Syncline1 io.github.lamelapablo.Syncline1 Status`.
+
+`syncline free` works the same way, with the method `Free(path)`. It returns how
+many files were freed, their size, and how many were left alone. Errors travel as
+names, so `ipc` turns `…Syncline1.Error.NotFound` back into `state.ErrNotFound`.

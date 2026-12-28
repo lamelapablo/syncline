@@ -25,6 +25,7 @@ syncline whoami       # show the signed-in account
 syncline ls [path]    # list files in a OneDrive folder (default: /)
 syncline mount        # show OneDrive in ~/OneDrive until Ctrl+C
 syncline status       # show what is being uploaded and downloaded
+syncline free <path>...      # delete downloaded copies, keeping the files on OneDrive
 syncline service install     # keep it mounted in the background, from login
 syncline service uninstall   # stop that and remove it
 syncline help         # show help
@@ -60,6 +61,12 @@ shows those by itself; without a desktop you need a program such as `dunst`.
 
 `syncline status` shows the progress of uploads and downloads, and what is
 waiting to be uploaded. To follow it: `watch -n 1 syncline status`.
+
+`syncline free ~/OneDrive/Videos` frees disk space: it deletes the downloaded
+copies of what is there, which stays on OneDrive and is downloaded again when
+opened. `syncline free ~/OneDrive` does it for everything. Files with changes not
+uploaded yet are left alone. **Deleting a file in `~/OneDrive` is different: it
+deletes it from OneDrive too.**
 
 Renaming, deleting and creating folders happen on OneDrive at once, so they
 need a connection. Deleted files go to OneDrive's recycle bin.
@@ -195,7 +202,7 @@ internal/edits/  local changes waiting to be uploaded
 internal/fusefs/ the FUSE filesystem
 internal/mount/  the files-on-demand service
 internal/systemd/ runs it in the background
-internal/ipc/    answers "syncline status" over D-Bus
+internal/ipc/    answers "syncline status" and "syncline free" over D-Bus
 internal/desktop/ desktop notifications, Dolphin updates
 ```
 

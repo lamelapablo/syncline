@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"os/exec"
 	"reflect"
 	"strings"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/lamelapablo/syncline/internal/edits"
 	"github.com/lamelapablo/syncline/internal/mount"
+	"github.com/lamelapablo/syncline/internal/state"
 )
 
 // startBus runs a private D-Bus, so the tests never touch the user's.
@@ -41,6 +43,49 @@ func startBus(t *testing.T) (address string) {
 	return strings.TrimSpace(line)
 }
 
+// fakeService answers with its functions.
+type fakeService struct {
+	status func() (mount.Status, error)
+	free   func(path string) (mount.Freed, error)
+}
+
+func (f fakeService) Status(context.Context) (mount.Status, error) { return f.status() }
+
+func (f fakeService) Free(_ context.Context, path string) (mount.Freed, error) { return f.free(path) }
+
+func TestFree(t *testing.T) {
+	bus := Bus{Address: startBus(t)}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if _, err := bus.Free(ctx, "/x"); !errors.Is(err, ErrNotRunning) {
+		t.Errorf("Free() without a service: error = %v, want %v", err, ErrNotRunning)
+	}
+
+	want := mount.Freed{Files: 2, Bytes: 5 << 30, Busy: 1}
+	stop, err := bus.Serve(fakeService{free: func(path string) (mount.Freed, error) {
+		switch path {
+		case "/Año 1":
+			return want, nil
+		case "/missing":
+			return mount.Freed{}, fmt.Errorf("finding it: %w", state.ErrNotFound)
+		}
+		return mount.Freed{}, errors.New("disk on fire")
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stop() }()
+	if got, err := bus.Free(ctx, "/Año 1"); err != nil || got != want {
+		t.Errorf("Free() = %+v, %v; want %+v", got, err, want)
+	}
+	if _, err := bus.Free(ctx, "/missing"); !errors.Is(err, state.ErrNotFound) {
+		t.Errorf("Free(missing) error = %v, want %v", err, state.ErrNotFound)
+	}
+	if _, err := bus.Free(ctx, "/bad"); err == nil || !strings.Contains(err.Error(), "disk on fire") {
+		t.Errorf("Free(bad) error = %v, want the service's", err)
+	}
+}
+
 func TestStatus(t *testing.T) {
 	bus := Bus{Address: startBus(t)}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -56,10 +101,10 @@ func TestStatus(t *testing.T) {
 		err    error
 	}
 	var next atomic.Pointer[answer]
-	stop, err := bus.Serve(func(context.Context) (mount.Status, error) {
+	stop, err := bus.Serve(fakeService{status: func() (mount.Status, error) {
 		a := next.Load()
 		return a.status, a.err
-	})
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}

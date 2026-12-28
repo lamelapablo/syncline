@@ -260,6 +260,12 @@ Contents live in `~/.cache/syncline/<hash of item ID>/<hash of cTag>`.
   stops waiting without disturbing the download.
 - **Refreshes clean up.** `meta.Refresher` reports which files changed and
   which were removed, and the service drops their cached contents.
+- **Freeing space.** `syncline free` asks the service
+  ([`free.go`](../internal/mount/free.go)) to drop the contents of a file or a
+  whole folder. It has to be the service: only it knows what is being downloaded,
+  which is skipped, like files with changes not uploaded yet. A program that has
+  a freed file open can go on reading it, and the space is released when it
+  closes it.
 
 ## Keeping metadata fresh
 

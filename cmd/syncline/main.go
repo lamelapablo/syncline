@@ -73,6 +73,7 @@ func run() int {
 
 		Background: &systemd.Installer{UnitDir: unitDir, Exe: exe, Systemctl: systemd.Systemctl},
 		Status:     ipc.Bus{}.Status,
+		Free:       ipc.Bus{}.Free,
 	}
 	return app.Run(ctx, os.Args[1:])
 }
@@ -143,8 +144,8 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 		}
 		svc.OnReady = func() {
 			ready()
-			if stop, err := (ipc.Bus{}).Serve(svc.Status); err != nil {
-				logger.Warn("'syncline status' will not work", "err", err)
+			if stop, err := (ipc.Bus{}).Serve(svc); err != nil {
+				logger.Warn("'syncline status' and 'syncline free' will not work", "err", err)
 			} else {
 				stopServing = stop
 			}
