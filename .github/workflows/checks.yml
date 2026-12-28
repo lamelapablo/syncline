@@ -1,0 +1,51 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the older run pointless.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: true # for the security fixes of Go itself
+      - name: Install FUSE and D-Bus
+        run: sudo apt-get update && sudo apt-get install -y fuse3 dbus
+      # The tests skip what needs them if they are missing.
+      - name: Check that they are there
+        run: test -e /dev/fuse && fusermount3 --version && dbus-daemon --version
+      - name: Formatting
+        run: test -z "$(gofmt -l . | tee /dev/stderr)"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - uses: golangci/golangci-lint-action@v10
+        with:
+          version: v2.16.0
+      - name: Known vulnerabilities
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  dolphin:
+    name: Dolphin plugin
+    runs-on: ubuntu-latest
+    container: archlinux:latest # has the current KDE
+    timeout-minutes: 15
+    steps:
+      - name: Install Qt and KDE's libraries
+        run: pacman -Syu --noconfirm base-devel dbus kio qt6-base
+      - uses: actions/checkout@v7
+      - run: make -C dolphin test
