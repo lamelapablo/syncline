@@ -30,7 +30,7 @@ type Refresher struct {
 // update what is on screen.
 type Result struct {
 	Changed []string // files whose content changed (new cTag)
-	Removed []string // items that no longer exist, including folder contents
+	Removed []string // items that no longer exist, including folder contents and those deleted here
 	Folders []string // folders in which something visible changed
 	Skipped int      // items ignored because of unsafe names
 }
@@ -207,7 +207,10 @@ func restore(ctx context.Context, tx *state.Store, items []state.Item, res *Resu
 func remove(ctx context.Context, tx *state.Store, id string, res *Result) error {
 	item, err := tx.Item(ctx, id)
 	if errors.Is(err, state.ErrNotFound) {
-		return nil // never stored: nothing to do
+		// Deleted through the mount, or never stored. In the first case its
+		// content may still be cached.
+		res.Removed = append(res.Removed, id)
+		return nil
 	}
 	if err != nil {
 		return err

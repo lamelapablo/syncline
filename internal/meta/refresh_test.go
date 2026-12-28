@@ -374,3 +374,20 @@ func TestResyncReportsFolderOfVanishedItem(t *testing.T) {
 		t.Errorf("Folders = %q, %v; want docs", res.Folders, err)
 	}
 }
+
+// A file deleted through the mount leaves the state at once. When OneDrive
+// confirms it, its cached content still has to be dropped.
+func TestRefreshReportsItemsDeletedHere(t *testing.T) {
+	remote := &fakeRemote{results: []graph.DeltaResult{
+		initial(),
+		{Items: []graph.DriveItem{deleted("notes")}, DeltaLink: "link-2"},
+	}}
+	r, st := newTestRefresher(t, remote)
+	refresh(t, r)
+	if err := st.DeleteItem(context.Background(), "notes"); err != nil {
+		t.Fatal(err)
+	}
+	if res := refresh(t, r); !slices.Equal(res.Removed, []string{"notes"}) || len(res.Folders) != 0 {
+		t.Errorf("Refresh() = %+v, want notes removed and no folder changed", res)
+	}
+}
