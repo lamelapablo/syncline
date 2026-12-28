@@ -362,7 +362,11 @@ func TestRunFollowsPrograms(t *testing.T) {
 	}
 	for _, delay := range []time.Duration{0, 60 * time.Millisecond} {
 		t.Run(fmt.Sprintf("upload after %v", delay), func(t *testing.T) {
-			t.Parallel()
+			// Not parallel: while one part has a file of its mount open, the
+			// other could start a program. A new process may close such files
+			// before Go considers it started, and closing them needs an answer
+			// from this process, which is waiting. Only a process that uses the
+			// folder it serves can hang like this; Syncline does not.
 			ts := newWritableService(t, delay)
 			ts.start(t)
 			for _, step := range steps {
