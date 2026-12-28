@@ -23,7 +23,7 @@ and sends to OneDrive what is created, edited, renamed or deleted there.
 | `syncline status` | Works. Shows the progress of uploads and downloads, and what is waiting. |
 | `syncline free <path>...` | Works. Deletes downloaded copies, keeping the files on OneDrive. Also in Dolphin's menu. |
 | State icons in Dolphin | Works. `dolphin/`, a C++ plugin; needs `sudo make install`. |
-| `syncline keep <path>...` | New. Downloads files or folders and always keeps them here, up to date. Also in Dolphin's menu. |
+| `syncline keep <path>...` | Works. Downloads files or folders and always keeps them here, up to date. Also in Dolphin's menu. |
 | `syncline limit [size\|none]` | Works. Limits the space for downloaded files, 10 GB by default. |
 | `syncline service install` / `uninstall` | Works. Runs `mount` in the background from login (systemd). |
 
@@ -84,6 +84,8 @@ files, 838 folders), not only in unit tests:
 - State icons in Dolphin (2026-12-27, WSL2): they appear on the real OneDrive.
 - `syncline limit` (2026-12-27, WSL2): with a limit of 1.2 MB, opening a second file
   freed the one opened first.
+- *Always keep on this device* (2026-12-27, WSL2) worked on the folder `testing` of the
+  real OneDrive. Freeing it afterwards removed the mark and the downloads.
 
 **Not verified yet:**
 
@@ -92,7 +94,8 @@ files, 838 folders), not only in unit tests:
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - Conflict notifications on Plasma.
-- `syncline keep` on the real OneDrive, and its icon and menu entry in Dolphin.
+- `syncline keep` following changes made on OneDrive, and working offline, on the
+  real OneDrive.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
