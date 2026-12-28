@@ -1,6 +1,12 @@
+<div align="center">
+
+<img src="assets/syncline.svg" alt="Syncline logo" width="160">
+
 # Syncline
 
 A two-way OneDrive sync client for Linux, written in Go.
+
+</div>
 
 > **Status:** early development. `syncline mount` shows your whole OneDrive
 > in `~/OneDrive` and downloads a file only when you open it, like OneDrive's
