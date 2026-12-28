@@ -25,6 +25,60 @@ Microsoft; OneDrive is a trademark of Microsoft.
 - Run quietly in the background on Linux, with a command-line interface first
   and a desktop GUI later.
 
+## Installation
+
+There are no packages yet, so for now you build it yourself. It has been tried on
+CachyOS (based on Arch). Other distributions should work, but are untested.
+
+1. Install Go 1.21 or later (it downloads the version Syncline needs), Git and FUSE 3.
+   On Arch-based distributions:
+
+   ```sh
+   sudo pacman -S --needed go git fuse3
+   ```
+
+2. Download Syncline and build it. The program goes to `~/go/bin`:
+
+   ```sh
+   git clone https://github.com/lamelapablo/syncline.git
+   cd syncline
+   go install ./cmd/syncline
+   ```
+
+   The commands below say just `syncline`. If your shell does not find it, add
+   `~/go/bin` to your `PATH`, or write `~/go/bin/syncline`.
+
+3. Sign in to your Microsoft account:
+
+   ```sh
+   syncline login
+   ```
+
+4. Start it, now and whenever you log in. `~/OneDrive` must be empty or not exist:
+
+   ```sh
+   syncline service install
+   ```
+
+Your files are now in `~/OneDrive`. If you use Dolphin, you can also add its
+[icons](#icons-in-dolphin).
+
+**To update**, run this in the `syncline` folder:
+
+```sh
+git pull
+go install ./cmd/syncline
+syncline service install
+```
+
+**To uninstall**, first check with `syncline status` that nothing is waiting to be
+uploaded. Your files stay on OneDrive.
+
+```sh
+syncline service uninstall
+rm ~/go/bin/syncline
+```
+
 ## Usage
 
 ```sh
@@ -120,15 +174,8 @@ need a connection. Deleted files go to OneDrive's recycle bin.
 
 `syncline service install` adds a systemd user service, so that no terminal has
 to stay open. It starts when you log in and restarts if it fails. It needs an
-installed program, not `go run`:
-
-```sh
-go install ./cmd/syncline
-~/go/bin/syncline service install
-```
-
-Run both again to update it. Stop a `syncline mount` of your own first: only
-one can run at a time.
+[installed](#installation) program, not `go run`. Stop a `syncline mount` of your
+own first: only one can run at a time.
 
 | To | Run |
 | --- | --- |
