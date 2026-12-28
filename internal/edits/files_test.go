@@ -43,6 +43,9 @@ func (f *fixture) child(t *testing.T, parent, name string) state.Item {
 func TestCreateUploadsNewFile(t *testing.T) {
 	f := newFixture(t)
 	id := f.create(t, "docs", "new.txt", "hi")
+	if err := f.state.SetKept(ctx, id, true); err != nil {
+		t.Fatal(err)
+	}
 	if got := f.child(t, "docs", "new.txt"); got.ID != id {
 		t.Errorf("listed as %+v before the upload, want %s", got, id)
 	}
@@ -54,6 +57,9 @@ func TestCreateUploadsNewFile(t *testing.T) {
 	it := f.child(t, "docs", "new.txt")
 	if it.ID != "id-of-new.txt" || it.CTag == "" {
 		t.Errorf("state = %+v, want OneDrive's ID and cTag", it)
+	}
+	if kept, err := f.state.Kept(ctx, it.ID); !kept || err != nil {
+		t.Errorf("Kept() = %v, %v; want it still marked as always kept", kept, err)
 	}
 	// The kernel still knows the file by its first ID.
 	if got := f.edits.Resolve(id); got != it.ID {

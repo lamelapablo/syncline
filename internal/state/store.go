@@ -87,6 +87,12 @@ var migrations = []string{
 		what    TEXT NOT NULL,
 		url     TEXT NOT NULL
 	);`,
+
+	// 5: what is always kept on this computer; see SetKept.
+	`CREATE TABLE kept (
+		item_id TEXT PRIMARY KEY,
+		keep    INTEGER NOT NULL       -- 0: not, although a folder above is
+	);`,
 }
 
 // DefaultPath returns where Syncline keeps its state by default:

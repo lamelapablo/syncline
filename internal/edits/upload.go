@@ -494,6 +494,9 @@ func (e *Edits) adoptID(p state.Pending, sent, created state.Item) (state.Item, 
 				return err
 			}
 		}
+		if err := tx.MoveKept(ctx, p.ItemID, created.ID); err != nil {
+			return err
+		}
 		if err := tx.DeleteItem(ctx, p.ItemID); err != nil {
 			return err
 		}
