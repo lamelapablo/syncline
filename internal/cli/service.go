@@ -15,21 +15,37 @@ type Background interface {
 	Uninstall(ctx context.Context) error
 }
 
+// Menu adds Syncline to the file manager's context menu, and removes it.
+// *desktop.Menu implements it.
+type Menu interface {
+	Install() error
+	Uninstall() error
+}
+
 func (a *App) runService(ctx context.Context, args []string) int {
 	action := ""
 	if len(args) == 1 {
 		action = args[0]
 	}
-	var err error
+	var err, menuErr error
 	switch action {
 	case "install":
 		fmt.Fprintln(a.Stdout, "Starting the service...")
 		err = a.Background.Install(ctx)
+		if err == nil || errors.Is(err, systemd.ErrNotStarted) {
+			menuErr = a.Menu.Install()
+		}
 	case "uninstall":
-		err = a.Background.Uninstall(ctx)
+		if err = a.Background.Uninstall(ctx); err == nil {
+			menuErr = a.Menu.Uninstall()
+		}
 	default:
 		fmt.Fprintln(a.Stderr, "service: say install or uninstall")
 		return ExitUsage
+	}
+	if menuErr != nil {
+		// The service matters more, and is not affected.
+		fmt.Fprintf(a.Stderr, "service: could not update Dolphin's menu: %v\n", menuErr)
 	}
 
 	switch {

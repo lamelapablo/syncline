@@ -101,7 +101,7 @@ internal/edits/      working copies of files changed locally, and their upload
 internal/fusefs/     the FUSE filesystem mounted on ~/OneDrive
 internal/mount/      the files-on-demand service: refresh, mount, unmount
 internal/ipc/        D-Bus API of the running service, and its client
-internal/desktop/    folder updates and notifications for the desktop (D-Bus)
+internal/desktop/    folder updates, notifications and Dolphin's menu entry
 internal/systemd/    installs the background service (systemd user unit)
 ```
 
@@ -174,7 +174,7 @@ and removed; it remains in the git history.
    shortcuts (`remoteItem`) are not shown.
 4. Writes: create, edit, rename and delete through the mount, uploaded to
    OneDrive (upload sessions for files over 10 MiB), with conflict handling.
-5. Offline and cache control: "free up space" (done as `syncline free`; missing in
+5. Offline and cache control: "free up space" (done: `syncline free` and
    Dolphin's menu), "always keep on this device", and a cache size limit.
 6. Daemon: systemd user service that mounts at login (done, `syncline service
    install`), with a D-Bus API (started: `Status` and `Free`, used by the

@@ -42,3 +42,21 @@ func TestConflict(t *testing.T) {
 		t.Errorf("busctl arguments =\n%q, want\n%q", got, want)
 	}
 }
+
+func TestNotice(t *testing.T) {
+	var got []string
+	k := &Notifier{Busctl: func(_ context.Context, args ...string) error {
+		got = args
+		return nil
+	}}
+	if err := k.Notice(context.Background(), "Freed 3 B", "<a> & b"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"call", "org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+		"Notify", "susssasa{sv}i", "Syncline", "0", "folder-cloud", "Freed 3 B", "&lt;a&gt; &amp; b", "0", "0", "10000",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("busctl arguments =\n%q, want\n%q", got, want)
+	}
+}

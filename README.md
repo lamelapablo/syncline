@@ -65,7 +65,10 @@ waiting to be uploaded. To follow it: `watch -n 1 syncline status`.
 `syncline free ~/OneDrive/Videos` frees disk space: it deletes the downloaded
 copies of what is there, which stays on OneDrive and is downloaded again when
 opened. `syncline free ~/OneDrive` does it for everything. Files with changes not
-uploaded yet are left alone. **Deleting a file in `~/OneDrive` is different: it
+uploaded yet are left alone. In Dolphin, right-click and choose *Free up space
+(OneDrive)*; `syncline service install` adds it, and a notification shows the result.
+KDE cannot limit it to one folder, so it also appears elsewhere, where it does
+nothing. **Deleting a file in `~/OneDrive` is different: it
 deletes it from OneDrive too.**
 
 Renaming, deleting and creating folders happen on OneDrive at once, so they
@@ -203,7 +206,7 @@ internal/fusefs/ the FUSE filesystem
 internal/mount/  the files-on-demand service
 internal/systemd/ runs it in the background
 internal/ipc/    answers "syncline status" and "syncline free" over D-Bus
-internal/desktop/ desktop notifications, Dolphin updates
+internal/desktop/ Dolphin's menu, desktop notifications, Dolphin updates
 ```
 
 Code under `internal/` cannot be imported by other modules.

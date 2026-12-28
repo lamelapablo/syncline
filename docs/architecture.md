@@ -224,3 +224,18 @@ sequenceDiagram
 `syncline free` works the same way, with the method `Free(path)`. It returns how
 many files were freed, their size, and how many were left alone. Errors travel as
 names, so `ipc` turns `…Syncline1.Error.NotFound` back into `state.ErrNotFound`.
+
+### From Dolphin's menu
+
+```mermaid
+flowchart LR
+    install["syncline service install"] -->|writes| file["~/.local/share/kio/servicemenus/<br/>syncline.desktop"]
+    file -->|read by| dolphin["Dolphin's context menu"]
+    dolphin -->|"Free up space"| cmd["syncline free --notify files…"]
+    cmd -->|D-Bus| service["the running service"]
+    cmd -->|D-Bus| notice["desktop notification"]
+```
+
+A KDE *service menu* is a text file ([`menu.go`](../internal/desktop/menu.go)), so
+this needs no plugin. It cannot be limited to one folder: outside `~/OneDrive` the
+command only says so. `--notify` exists because a menu has no terminal to print to.

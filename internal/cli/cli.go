@@ -29,11 +29,13 @@ Commands:
   ls [path]    list files in a OneDrive folder (default: /)
   mount        show OneDrive in ~/OneDrive, downloading files when opened
   status       show what is being uploaded and downloaded
-  free <path>...
+  free [--notify] <path>...
                delete the downloaded copy of files or folders in
-               ~/OneDrive, keeping them on OneDrive
+               ~/OneDrive, keeping them on OneDrive; with --notify,
+               show the result as a desktop notification
   service install | uninstall
-               keep it mounted in the background, from login
+               keep it mounted in the background, from login, and
+               add "Free up space" to Dolphin's menu
   help         show this help
 `
 
@@ -56,6 +58,10 @@ type App struct {
 	Mount  MountFunc     // used by mount
 
 	Background Background // used by service
+	Menu       Menu       // used by service
+
+	// Notify shows a desktop notification. Used by free.
+	Notify func(ctx context.Context, summary, body string) error
 
 	// Requests to the running service.
 	Status func(ctx context.Context) (mount.Status, error)             // used by status

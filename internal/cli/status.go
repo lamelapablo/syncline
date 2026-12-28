@@ -19,7 +19,8 @@ func (a *App) runStatus(ctx context.Context, args []string) int {
 	}
 	s, err := a.Status(ctx)
 	if errors.Is(err, ipc.ErrNotRunning) {
-		return a.notRunning("status")
+		fmt.Fprintln(a.Stderr, "status: "+notRunningText)
+		return ExitError
 	}
 	if err != nil {
 		return a.fail(ctx, "status", err)

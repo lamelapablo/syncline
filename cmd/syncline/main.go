@@ -52,6 +52,11 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "syncline: %v\n", err)
 		return cli.ExitError
 	}
+	menuDir, err := desktop.DefaultMenuDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "syncline: %v\n", err)
+		return cli.ExitError
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "syncline: %v\n", err)
@@ -72,6 +77,8 @@ func run() int {
 		SyncRoot: syncRoot,
 
 		Background: &systemd.Installer{UnitDir: unitDir, Exe: exe, Systemctl: systemd.Systemctl},
+		Menu:       &desktop.Menu{Dir: menuDir, Exe: exe},
+		Notify:     (&desktop.Notifier{Busctl: desktop.Busctl}).Notice,
 		Status:     ipc.Bus{}.Status,
 		Free:       ipc.Bus{}.Free,
 	}

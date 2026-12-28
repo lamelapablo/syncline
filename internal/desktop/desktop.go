@@ -37,15 +37,25 @@ const noticeTime = "10000"
 // on OneDrive, and that the local one was saved as savedAs. It fails if the
 // desktop has no program that shows notifications.
 func (n *Notifier) Conflict(ctx context.Context, name, savedAs string) error {
-	// The standard allows some markup in the body, but not in the summary.
-	body := fmt.Sprintf("OneDrive has a different version, so both were kept. Yours is “%s”.", html.EscapeString(savedAs))
+	return n.notify(ctx, "dialog-warning", "Conflict in "+name,
+		fmt.Sprintf("OneDrive has a different version, so both were kept. Yours is “%s”.", savedAs))
+}
+
+// Notice shows a notification about something the user asked for. It fails if
+// the desktop has no program that shows notifications.
+func (n *Notifier) Notice(ctx context.Context, summary, body string) error {
+	return n.notify(ctx, "folder-cloud", summary, body)
+}
+
+func (n *Notifier) notify(ctx context.Context, icon, summary, body string) error {
 	return n.Busctl(ctx, "call",
 		"org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
 		"Notify", "susssasa{sv}i", // the types of the values below
 		"Syncline",
 		"0", // the notification it replaces: none
-		"dialog-warning", "Conflict in "+name, body,
-		"0", "0", // no buttons and no hints: the lengths of two empty lists
+		icon, summary,
+		html.EscapeString(body), // the standard allows some markup in the body, but not in the summary
+		"0", "0",                // no buttons and no hints: the lengths of two empty lists
 		noticeTime)
 }
 
