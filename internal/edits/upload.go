@@ -74,6 +74,12 @@ const (
 	Large
 )
 
+// errDamaged means that OneDrive has another content than the one sent.
+var errDamaged = errors.New("the file arrived damaged; it will be sent again")
+
+// maxDamaged is how many uploads in a row may arrive different.
+const maxDamaged = 3
+
 // Reasons to stop an upload before it changes anything on OneDrive.
 var (
 	errOutdated = errors.New("the file changed here during the upload")
@@ -90,6 +96,7 @@ type job struct {
 	size     int64
 	modTime  time.Time
 	large    bool
+	hash     string // see contentHash
 	commit   *commitLock
 	conflict *Conflict // set if it became a conflict copy
 }
@@ -173,7 +180,7 @@ func (u *Uploader) push(ctx context.Context, p state.Pending, class Size) error 
 			break
 		}
 	}
-	if err == nil && j.conflict != nil && u.OnConflict != nil {
+	if (err == nil || errors.Is(err, errDamaged)) && j.conflict != nil && u.OnConflict != nil {
 		u.OnConflict(ctx, *j.conflict)
 	}
 	if errors.Is(err, errOutdated) {
@@ -233,7 +240,58 @@ func (u *Uploader) send(ctx context.Context, j *job) error {
 	if err != nil {
 		return err
 	}
-	return u.Edits.finishReplace(j.p, u.keepDate(ctx, j, uploaded))
+	ok := u.arrived(j, uploaded)
+	uploaded = u.keepDate(ctx, j, uploaded)
+	if !ok {
+		return errors.Join(errDamaged, u.Edits.finishReplace(stillPending(j.p), uploaded))
+	}
+	return u.Edits.finishReplace(j.p, uploaded)
+}
+
+// arrived reports whether uploaded, what OneDrive has now, is what j sent. If
+// not, the change has to stay pending, to be sent again.
+//
+// It gives up and accepts what is there if it is the same as after the last
+// upload, or after maxDamaged uploads. Then it was not damaged on the way:
+// OneDrive changes some files itself, and sending them would never end.
+func (u *Uploader) arrived(j *job, uploaded graph.DriveItem) bool {
+	got := uploaded.QuickXorHash()
+	if got == "" {
+		return true // nothing to compare with
+	}
+	want, err := j.contentHash()
+	if err != nil {
+		u.Edits.cfg.Logger.Warn("could not check an uploaded file", "id", uploaded.ID, "err", err)
+		return true
+	}
+	if got != want && !u.Edits.unchanged(j) {
+		return true // it was being saved, and the new content is still to be sent
+	}
+
+	u.Edits.mu.Lock()
+	defer u.Edits.mu.Unlock()
+	wc := j.wc
+	if got == want {
+		wc.damaged, wc.damagedHash = 0, ""
+		return true
+	}
+	wc.damaged++
+	if got != wc.damagedHash && wc.damaged < maxDamaged {
+		wc.damagedHash = got
+		return false
+	}
+	wc.damaged, wc.damagedHash = 0, ""
+	u.Edits.cfg.Logger.Warn("OneDrive has a different content than the one sent; it may have changed the file itself",
+		"file", j.item.Name)
+	return true
+}
+
+// stillPending returns p in a form that does not clear the pending change when
+// an upload is recorded: no change has that revision. It is as if the file had
+// been saved again meanwhile, so it is sent again, based on the new version.
+func stillPending(p state.Pending) state.Pending {
+	p.Revision = -1
+	return p
 }
 
 // keepDate gives uploaded, the file j became on OneDrive, the date it has
@@ -287,6 +345,9 @@ func (u *Uploader) sendLarge(ctx context.Context, j *job, purpose string, start 
 	before := func(sent int64, last bool) error {
 		u.progress.set(j, sent)
 		if last {
+			// Reading a large file takes a while, so do it before locking. If it
+			// fails, arrived tries again and reports it.
+			_, _ = j.contentHash()
 			j.commit.lock()
 		}
 		if !u.Edits.unchanged(j) {
@@ -385,6 +446,19 @@ func (u *Uploader) describe(j *job, purpose string) string {
 // content returns a reader over the whole content, always from the start.
 func (j *job) content() io.Reader { return io.NewSectionReader(j.file, 0, j.size) }
 
+// contentHash returns the hash of the content, which it reads only once. It is
+// of no use if the file changed since j began.
+func (j *job) contentHash() (string, error) {
+	if j.hash == "" {
+		var h graph.QuickXor
+		if _, err := io.Copy(&h, j.content()); err != nil {
+			return "", err
+		}
+		j.hash = h.Sum()
+	}
+	return j.hash, nil
+}
+
 // sendNew uploads the change as a new file. remote is the version on OneDrive
 // it conflicts with, or nil if OneDrive does not have the file: it was created
 // here, or deleted there.
@@ -426,6 +500,15 @@ func (u *Uploader) sendNew(ctx context.Context, j *job, remote *graph.DriveItem)
 		case err != nil:
 			return err
 		}
+		p := j.p
+		var damaged error
+		if !u.arrived(j, created) {
+			if remote != nil {
+				// The copy is no use, and the next attempt makes another one.
+				return errors.Join(errDamaged, u.Remote.Delete(ctx, created.ID, created.CTag))
+			}
+			p, damaged = stillPending(p), errDamaged
+		}
 		if remote != nil || attempt > 0 {
 			cfg.Logger.Warn("a file changed both here and on OneDrive; the local version was saved as a separate file",
 				"file", name, "saved as", candidate)
@@ -437,7 +520,7 @@ func (u *Uploader) sendNew(ctx context.Context, j *job, remote *graph.DriveItem)
 		if remote != nil {
 			return u.Edits.finishCopy(j.p, saved, *remote)
 		}
-		return u.finishNew(ctx, j.p, j.item, saved)
+		return errors.Join(damaged, u.finishNew(ctx, p, j.item, saved))
 	}
 	return fmt.Errorf("no free name for a conflict copy of %q", name)
 }

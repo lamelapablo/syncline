@@ -57,6 +57,15 @@ type Hashes struct {
 	SHA256Hash   string `json:"sha256Hash"`
 }
 
+// QuickXorHash returns the hash of the file's content, or "" if OneDrive did not
+// give it. QuickXor computes the same one.
+func (i DriveItem) QuickXorHash() string {
+	if i.File == nil {
+		return ""
+	}
+	return i.File.Hashes.QuickXorHash
+}
+
 // IsFolder reports whether the item is a folder.
 func (i DriveItem) IsFolder() bool {
 	return i.Folder != nil

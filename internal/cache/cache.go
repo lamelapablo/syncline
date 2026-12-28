@@ -19,9 +19,12 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	"github.com/lamelapablo/syncline/internal/graph"
 )
 
-// Downloader fetches a file's content. *graph.Client implements it.
+// Downloader fetches a file's content. If what arrives is not what it should be,
+// the error wraps a *graph.DamagedError. *graph.Client implements it.
 type Downloader interface {
 	Download(ctx context.Context, id string, w io.Writer) (int64, error)
 }
@@ -255,7 +258,7 @@ func (c *Cache) fetch(ctx context.Context, dl *download, path string) (err error
 		}
 	}()
 
-	if _, err := c.Remote.Download(ctx, dl.id, io.MultiWriter(tmp, dl)); err != nil {
+	if err := c.download(ctx, dl, tmp); err != nil {
 		_ = tmp.Close()
 		return err
 	}
@@ -266,6 +269,41 @@ func (c *Cache) fetch(ctx context.Context, dl *download, path string) (err error
 		return err
 	}
 	return removeOthers(dir, filepath.Base(path))
+}
+
+// maxDownloads is how often content that arrives damaged is downloaded.
+const maxDownloads = 3
+
+// download writes the content of dl's item to f. If it arrives damaged, it is
+// downloaded again.
+//
+// If the same content arrives twice, it is accepted. The way here did not damage
+// it: OneDrive describes some files wrongly, such as photos and documents that it
+// changed itself, and nobody could open them otherwise.
+func (c *Cache) download(ctx context.Context, dl *download, f *os.File) error {
+	last := "" // the hash of what arrived before
+	for attempt := 1; ; attempt++ {
+		_, err := c.Remote.Download(ctx, dl.id, io.MultiWriter(f, dl))
+		var damaged *graph.DamagedError
+		if !errors.As(err, &damaged) {
+			return err // nil if all went well
+		}
+		if damaged.Got == last {
+			return nil
+		}
+		if attempt == maxDownloads {
+			return err
+		}
+		last = damaged.Got
+
+		dl.received.Store(0)
+		if err := f.Truncate(0); err != nil {
+			return err
+		}
+		if _, err := f.Seek(0, io.SeekStart); err != nil {
+			return err
+		}
+	}
 }
 
 // removeOthers deletes every finished file in dir except keep. Temporary

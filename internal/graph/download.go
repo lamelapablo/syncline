@@ -6,15 +6,15 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 )
 
 // Download writes the content of the file with the given ID to w and returns
-// the number of bytes written.
+// the number of bytes written. If the content does not have the hash that
+// OneDrive gives of it, the error wraps a *DamagedError.
 //
-// Graph answers with a redirect to a short-lived, pre-authenticated URL on a
-// different host. Download follows it itself, without the access token: the
-// URL needs none, and the token must never be sent outside Graph.
+// The content comes from a short-lived, pre-authenticated URL on a different
+// host. The request for it does not carry the access token: the URL needs none,
+// and the token must never be sent outside Graph.
 func (c *Client) Download(ctx context.Context, id string, w io.Writer) (int64, error) {
 	n, err := c.download(ctx, id, w)
 	if err != nil {
@@ -24,13 +24,42 @@ func (c *Client) Download(ctx context.Context, id string, w io.Writer) (int64, e
 }
 
 func (c *Client) download(ctx context.Context, id string, w io.Writer) (int64, error) {
+	// Read now, so that the hash and the URL are of the same version.
+	var item struct {
+		DriveItem        // embedded: its fields are decoded as if they were here
+		URL       string `json:"@microsoft.graph.downloadUrl"`
+	}
+	if err := c.get(ctx, itemPath(id), &item); err != nil {
+		return 0, err
+	}
+
+	var hash QuickXor
+	w = io.MultiWriter(w, &hash)
+	var n int64
+	var err error
+	if item.URL != "" {
+		n, err = c.fetchUnauthenticated(ctx, item.URL, w)
+	} else {
+		n, err = c.downloadContent(ctx, id, w)
+	}
+	if err != nil {
+		return n, err
+	}
+	if want := item.QuickXorHash(); want != "" && want != hash.Sum() {
+		return n, &DamagedError{Got: hash.Sum(), Want: want}
+	}
+	return n, nil
+}
+
+// downloadContent downloads a file for which OneDrive gave no URL. Graph answers
+// with a redirect to one, which downloadContent follows itself, without the
+// access token.
+func (c *Client) downloadContent(ctx context.Context, id string, w io.Writer) (int64, error) {
 	token, err := c.Tokens.AccessToken(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("getting access token: %w", err)
 	}
-
-	contentURL := c.BaseURL + "/me/drive/items/" + url.PathEscape(id) + "/content"
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, contentURL, nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+itemPath(id)+"/content", nil)
 	if err != nil {
 		return 0, err
 	}
@@ -68,11 +97,11 @@ func (c *Client) download(ctx context.Context, id string, w io.Writer) (int64, e
 func (c *Client) fetchUnauthenticated(ctx context.Context, rawURL string, w io.Writer) (int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
 	if err != nil {
-		return 0, err
+		return 0, withoutURL(err)
 	}
 	resp, err := c.httpClient().Do(req)
 	if err != nil {
-		return 0, err
+		return 0, withoutURL(err)
 	}
 	defer resp.Body.Close()
 
@@ -80,4 +109,13 @@ func (c *Client) fetchUnauthenticated(ctx context.Context, rawURL string, w io.W
 		return 0, errors.New("download host returned " + resp.Status)
 	}
 	return io.Copy(w, resp.Body)
+}
+
+// DamagedError means that a file arrived, but not as OneDrive describes it.
+type DamagedError struct {
+	Got, Want string // quickXorHashes
+}
+
+func (e *DamagedError) Error() string {
+	return fmt.Sprintf("damaged content: its hash is %s, not %s", e.Got, e.Want)
 }

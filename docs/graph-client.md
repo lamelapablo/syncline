@@ -231,9 +231,8 @@ Things to know about delta responses:
 content to any `io.Writer`, so the caller decides where the bytes go (a
 temporary file, a hash, a buffer in tests).
 
-Graph does not send the content itself. It answers with a **redirect** to a
-short-lived, pre-authenticated URL on a storage host, and the content comes
-from there:
+Graph does not send the content itself. The item's metadata has a short-lived,
+pre-authenticated URL on a storage host, and the hash of the content:
 
 ```mermaid
 sequenceDiagram
@@ -241,22 +240,28 @@ sequenceDiagram
     participant API as graph.microsoft.com
     participant Blob as Storage host<br/>(e.g. *.files.1drv.com)
 
-    S->>API: GET /me/drive/items/{id}/content<br/>Authorization: Bearer token
-    API-->>S: 302 Found<br/>Location: https://...?signature
-    Note over S: follow it ourselves,<br/>without the token
+    S->>API: GET /me/drive/items/{id}<br/>Authorization: Bearer token
+    API-->>S: quickXorHash,<br/>@microsoft.graph.downloadUrl
     S->>Blob: GET https://...?signature<br/>(no Authorization header)
     Blob-->>S: 200 OK + file bytes
-    Note over S: io.Copy into the writer
+    Note over S: into the writer and into QuickXor
+    Note over S: another hash? DamagedError
 ```
 
-By default, Go's HTTP client follows redirects on its own and decides which
-headers to forward. `Download` turns that off for the Graph request, by
-copying the client and setting `CheckRedirect` to return
-`http.ErrUseLastResponse`, and follows the `Location` itself with a request
-that has no `Authorization` header. The storage URL does not need the token,
-and the token must never reach a host other than Graph. A test points the
-redirect at a second server that fails if it receives any `Authorization`
-header.
+The storage URL does not need the token, and the token must never reach a host
+other than Graph. The tests use a second server that fails if it receives any
+`Authorization` header. Errors never have the URL, because they are logged and it
+works for anyone.
+
+If the metadata has no URL, `Download` asks for `/items/{id}/content`, which answers
+with a **redirect** to one. By default, Go's HTTP client follows redirects on its own
+and decides which headers to forward. `Download` turns that off, by copying the client
+and setting `CheckRedirect` to return `http.ErrUseLastResponse`, and follows the
+`Location` itself.
+
+`QuickXor` ([`quickxor.go`](../internal/graph/quickxor.go)) computes the hash while the
+bytes pass by: it is an `io.Writer`, and `io.MultiWriter` writes to it and to the file.
+It takes about 1.5 s per GB.
 
 `io.Copy` streams the body into the writer in small chunks, so even a
 multi-gigabyte file never has to fit in memory.
