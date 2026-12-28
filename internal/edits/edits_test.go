@@ -686,3 +686,33 @@ func TestOpenWriteWhileUploadFinishes(t *testing.T) {
 		t.Errorf("drive has %q and %d items, want the write on top of the save and no conflict", got, len(f.drive.items))
 	}
 }
+
+// The kernel may drop the news that a file was closed when it unmounts.
+func TestUnmountedForgetsOpenFiles(t *testing.T) {
+	f := newFixture(t)
+	h := f.openWrite(t, "notes")
+	if _, err := h.WriteAt([]byte("last"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	before := f.drive.contents["notes"]
+	if err := f.up.PushAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.drive.contents["notes"]; got != before {
+		t.Errorf("drive has %q, want nothing sent while the file is open", got)
+	}
+
+	f.edits.Unmounted()
+	if err := f.up.PushAll(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.drive.contents["notes"]; !strings.HasPrefix(got, "last") {
+		t.Errorf("drive has %q, want the last change", got)
+	}
+	if err := h.Close(); err != nil { // the news came after all
+		t.Errorf("Close() error = %v", err)
+	}
+}

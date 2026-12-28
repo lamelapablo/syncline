@@ -409,12 +409,26 @@ func (e *Edits) countChange(wc *workingCopy) {
 func (e *Edits) release(wc *workingCopy) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	if wc.writers == 0 {
+		return nil // Unmounted did it already
+	}
 	wc.writers--
 	if wc.writers > 0 || wc.pending || wc.dropped {
 		return nil
 	}
 	delete(e.copies, wc.id)
 	return os.Remove(e.path(wc.id))
+}
+
+// Unmounted says that no program can have a file open any more. When a file is
+// closed just before unmounting, the kernel may not say so, and what was saved
+// would wait for the next run to be uploaded.
+func (e *Edits) Unmounted() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	for _, wc := range e.copies {
+		wc.writers = 0
+	}
 }
 
 // path returns where the item's working copy lives. Hashing the ID makes it a

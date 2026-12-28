@@ -165,6 +165,9 @@ func (s *Service) Run(ctx context.Context) error {
 				// Do not wait: it is not over until that program leaves.
 			} else {
 				<-unmounted
+				if s.Uploader != nil {
+					s.Uploader.Edits.Unmounted()
+				}
 			}
 			stopUploads()
 			s.lastPush(ctx)
