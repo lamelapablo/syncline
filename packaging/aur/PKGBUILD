@@ -1,0 +1,25 @@
+# Maintainer: lamelapablo <101217621+lamelapablo@users.noreply.github.com>
+#
+# Installs the package that GitHub built and tested for this version. prepare.sh
+# fills in the version and the checksum.
+
+pkgname=syncline-bin
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='OneDrive in a folder, with files downloaded when they are opened'
+arch=('x86_64')
+url='https://github.com/lamelapablo/syncline'
+license=('GPL-3.0-or-later')
+depends=('fuse3' 'glibc')
+optdepends=('dolphin: icons for the state of files, and menu entries')
+provides=("syncline=$pkgver")
+conflicts=('syncline')
+options=('!debug' '!strip')
+install=syncline.install
+source=("$url/releases/download/v$pkgver/syncline-$pkgver-1-x86_64.pkg.tar.zst")
+sha256sums=('@SHA256@')
+
+# makepkg has already unpacked it.
+package() {
+  cp -a "$srcdir/usr" "$pkgdir/usr"
+}

@@ -33,20 +33,17 @@ Microsoft; OneDrive is a trademark of Microsoft.
 
 ## Installation
 
-Syncline is not in any package repository yet, so for now you build it yourself.
-
 In the commands below, `$` stands for the terminal's prompt. Do not type or copy it.
 
 ### Arch-based distributions
 
-This builds a package with the program and its icons for Dolphin, and installs it
-with `pacman`. It has been tried on CachyOS.
+The package has the program and its icons for Dolphin. It has been tried on CachyOS.
+Download the `.pkg.tar.zst` file of the
+[latest version](https://github.com/lamelapablo/syncline/releases/latest) and, in the
+folder where it is, run:
 
 ```console
-$ sudo pacman -S --needed base-devel git
-$ git clone https://github.com/lamelapablo/syncline.git
-$ cd syncline/packaging/arch
-$ makepkg -csi
+$ sudo pacman -U syncline-*.pkg.tar.zst
 ```
 
 Then sign in to your Microsoft account, and start it, now and whenever you log in.
@@ -59,11 +56,10 @@ $ syncline service install
 
 Your files are now in `~/OneDrive`. Restart Dolphin to see the icons.
 
-**To update**, run this in `syncline/packaging/arch`:
+**To update**, install the package of the new version in the same way, and restart the
+service:
 
 ```console
-$ git pull
-$ makepkg -csi
 $ systemctl --user restart syncline
 ```
 
@@ -76,6 +72,21 @@ $ sudo pacman -R syncline
 ```
 
 <details>
+<summary><b>Building the package yourself</b></summary>
+
+This has the latest changes, also those not released yet. To update, run `git pull` and
+the last command again.
+
+```console
+$ sudo pacman -S --needed base-devel git
+$ git clone https://github.com/lamelapablo/syncline.git
+$ cd syncline/packaging/arch
+$ makepkg -csi
+```
+
+</details>
+
+<details>
 <summary><b>Moving from a version installed with <code>go install</code></b></summary>
 
 Remove Dolphin's plugin first, because `pacman` does not replace files it did not
@@ -83,8 +94,11 @@ install. From the `syncline` folder:
 
 ```console
 $ sudo make -C dolphin uninstall
-$ cd packaging/arch
-$ makepkg -csi
+```
+
+Then install the package, and move the service to it:
+
+```console
 $ /usr/bin/syncline service install
 $ rm ~/go/bin/syncline
 ```

@@ -46,6 +46,19 @@ first, such as `v0.2.0-rc1`, is published as a pre-release.
    $ git push origin v0.2.0
    ```
 
+4. Once it is published, update the [AUR](https://aur.archlinux.org), where Shelly,
+   `paru` and `yay` find it. Its recipe, `syncline-bin`, installs the package of the
+   release. `prepare.sh` writes the files into a clone of the AUR's repository:
+
+   ```console
+   $ git clone ssh://aur@aur.archlinux.org/syncline-bin.git ../syncline-bin
+   $ packaging/aur/prepare.sh v0.2.0 ../syncline-bin
+   $ cd ../syncline-bin
+   $ git add PKGBUILD .SRCINFO syncline.install
+   $ git commit -m "Update to 0.2.0"
+   $ git push origin HEAD:master
+   ```
+
 If it fails, nothing was published: delete the tag (`git push --delete origin v0.2.0`
 and `git tag -d v0.2.0`), fix the problem and tag again. **Once published, never move
 a tag**: someone may have installed it. Publish a new version instead.
