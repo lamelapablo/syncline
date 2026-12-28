@@ -23,6 +23,7 @@ and sends to OneDrive what is created, edited, renamed or deleted there.
 | `syncline status` | Works. Shows the progress of uploads and downloads, and what is waiting. |
 | `syncline free <path>...` | Works. Deletes downloaded copies, keeping the files on OneDrive. Also in Dolphin's menu. |
 | State icons in Dolphin | Works. `dolphin/`, a C++ plugin; needs `sudo make install`. |
+| `syncline limit [size\|none]` | New. Limits the space for downloaded files, 10 GB by default. |
 | `syncline service install` / `uninstall` | Works. Runs `mount` in the background from login (systemd). |
 
 ## Verified against the real account
@@ -88,6 +89,7 @@ files, 838 folders), not only in unit tests:
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - Conflict notifications on Plasma.
+- `syncline limit` freeing files on the real mount. Tested with a fake drive.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
@@ -113,9 +115,6 @@ files, 838 folders), not only in unit tests:
   interval. Open Dolphin windows then update; other file managers may need F5.
 - While a large file downloads on first open, the program that opened it simply
   waits. Only `syncline status` shows the progress.
-- **No cache size limit:** unless freed with `syncline free`, opened files stay in
-  `~/.cache/syncline` until
-  their content changes on OneDrive or they are deleted there.
 - **On WSL the service does not keep Linux running:** Windows may shut it down
   once no Linux program is open.
 - **KDE Baloo** would download every file if it indexed `~/OneDrive`. It is

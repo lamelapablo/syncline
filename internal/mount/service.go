@@ -49,6 +49,10 @@ type Service struct {
 	Cache     *cache.Cache
 	Interval  time.Duration // DefaultInterval if zero
 
+	// CacheLimit returns how many bytes downloaded files may take up, or 0 for
+	// no limit. It is called often, so a new limit applies soon. May be nil.
+	CacheLimit func() (int64, error)
+
 	Uploader      *edits.Uploader // sends local changes; nil makes the mount read-only
 	PushInterval  time.Duration   // DefaultPushInterval if zero
 	RetryInterval time.Duration   // DefaultRetryInterval if zero
@@ -66,6 +70,7 @@ type Service struct {
 	mounted atomic.Bool
 	// Without a desktop everything fails, so only the first failure is logged.
 	folderFailed, noticeFailed sync.Once
+	trimFailed                 sync.Once
 }
 
 // Notifier passes on to the desktop what happened. *desktop.Notifier
@@ -152,6 +157,11 @@ func (s *Service) Run(ctx context.Context) error {
 		case <-ticker.C:
 			if err := s.refresh(ctx); err != nil && ctx.Err() == nil {
 				s.logger().Warn("could not refresh the drive", "err", err)
+			}
+			if err := s.trim(ctx); err != nil && ctx.Err() == nil {
+				s.trimFailed.Do(func() {
+					s.logger().Warn("could not keep downloaded files under the limit", "err", err)
+				})
 			}
 		}
 	}
@@ -258,6 +268,28 @@ func (s *Service) refresh(ctx context.Context) error {
 		s.logger().Warn("ignored items with unsafe names", "count", res.Skipped)
 	}
 	return nil
+}
+
+// trim frees the files that were used longest ago if all of them take up more
+// than CacheLimit.
+func (s *Service) trim(ctx context.Context) error {
+	if s.CacheLimit == nil {
+		return nil
+	}
+	limit, err := s.CacheLimit()
+	if err != nil || limit == 0 {
+		return err
+	}
+	used, err := s.Cache.Used()
+	if err != nil || used <= limit {
+		return err
+	}
+	ids, err := s.State.IDs(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = s.Cache.Trim(limit, ids)
+	return err
 }
 
 // notifyTimeout limits how long a desktop that does not answer can hold us up.

@@ -33,6 +33,10 @@ Commands:
                delete the downloaded copy of files or folders in
                ~/OneDrive, keeping them on OneDrive; with --notify,
                show the result as a desktop notification
+  limit [size | none]
+               show or set how much space downloaded files may take up,
+               for example 20GB; beyond it, those used longest ago are
+               freed
   service install | uninstall
                keep it mounted in the background, from login, and
                add "Free up space" to Dolphin's menu
@@ -59,6 +63,9 @@ type App struct {
 
 	Background Background // used by service
 	Menu       Menu       // used by service
+
+	Settings  Settings              // used by limit
+	CacheUsed func() (int64, error) // used by limit
 
 	// Notify shows a desktop notification. Used by free.
 	Notify func(ctx context.Context, summary, body string) error
@@ -95,6 +102,8 @@ func (a *App) Run(ctx context.Context, args []string) int {
 		return a.runStatus(ctx, rest)
 	case "free":
 		return a.runFree(ctx, rest)
+	case "limit":
+		return a.runLimit(ctx, rest)
 	case "service":
 		return a.runService(ctx, rest)
 	case "ls":

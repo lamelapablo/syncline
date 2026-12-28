@@ -260,6 +260,12 @@ Contents live in `~/.cache/syncline/<hash of item ID>/<hash of cTag>`.
   stops waiting without disturbing the download.
 - **Refreshes clean up.** `meta.Refresher` reports which files changed and
   which were removed, and the service drops their cached contents.
+- **A limit, 10 GB by default.** Once a minute the service checks it, and
+  [`Trim`](../internal/cache/trim.go) deletes first what belongs to no file, such as
+  leftovers of a killed run, and then what was opened longest ago. The cache sets
+  the access time itself, because Linux does not record every read. The content used
+  last always stays: if it alone is over the limit, deleting it would mean
+  downloading it again and again.
 - **Freeing space.** `syncline free` asks the service
   ([`free.go`](../internal/mount/free.go)) to drop the contents of a file or a
   whole folder. It has to be the service: only it knows what is being downloaded,

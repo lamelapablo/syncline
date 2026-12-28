@@ -98,6 +98,7 @@ internal/graph/      Microsoft Graph API client
 internal/state/      SQLite store of the drive's metadata
 internal/meta/       keeps the state's metadata current with /delta
 internal/cache/      downloaded file contents (singleflight per version)
+internal/config/     the user's settings (JSON)
 internal/edits/      working copies of files changed locally, and their upload
 internal/fusefs/     the FUSE filesystem mounted on ~/OneDrive
 internal/mount/      the files-on-demand service: refresh, mount, unmount
@@ -177,7 +178,8 @@ and removed; it remains in the git history.
 4. Writes: create, edit, rename and delete through the mount, uploaded to
    OneDrive (upload sessions for files over 10 MiB), with conflict handling.
 5. Offline and cache control: "free up space" (done: `syncline free` and
-   Dolphin's menu), "always keep on this device", and a cache size limit.
+   Dolphin's menu), "always keep on this device", and a cache size
+   limit (done: `syncline limit`).
 6. Daemon: systemd user service that mounts at login (done, `syncline service
    install`), with a D-Bus API (`Status` and `Free`, used by the commands of
    the same names, and `Files`, used by Dolphin's plugin).

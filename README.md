@@ -26,6 +26,7 @@ syncline ls [path]    # list files in a OneDrive folder (default: /)
 syncline mount        # show OneDrive in ~/OneDrive until Ctrl+C
 syncline status       # show what is being uploaded and downloaded
 syncline free <path>...      # delete downloaded copies, keeping the files on OneDrive
+syncline limit [size|none]   # show or set the space for downloaded files
 syncline service install     # keep it mounted in the background, from login
 syncline service uninstall   # stop that and remove it
 syncline help         # show help
@@ -70,6 +71,11 @@ uploaded yet are left alone. In Dolphin, right-click and choose *Free up space
 KDE cannot limit it to one folder, so it also appears elsewhere, where it does
 nothing. **Deleting a file in `~/OneDrive` is different: it
 deletes it from OneDrive too.**
+
+Downloaded files may take up 10 GB. Beyond that, those opened longest ago are
+freed, about once a minute. `syncline limit 20GB` changes it, `syncline limit none`
+removes it, and `syncline limit` shows it, with the space in use. It is kept in
+`~/.config/syncline/config.json`, and applies without restarting.
 
 ### Icons in Dolphin
 
@@ -226,6 +232,7 @@ internal/mount/  the files-on-demand service
 internal/systemd/ runs it in the background
 internal/ipc/    answers "syncline status" and "syncline free" over D-Bus
 dolphin/         C++ plugin: state icons in Dolphin
+internal/config/ the user's settings
 internal/desktop/ Dolphin's menu, desktop notifications, Dolphin updates
 ```
 

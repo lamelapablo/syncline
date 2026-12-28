@@ -13,6 +13,7 @@ import (
 	"github.com/lamelapablo/syncline/internal/auth"
 	"github.com/lamelapablo/syncline/internal/cache"
 	"github.com/lamelapablo/syncline/internal/cli"
+	"github.com/lamelapablo/syncline/internal/config"
 	"github.com/lamelapablo/syncline/internal/desktop"
 	"github.com/lamelapablo/syncline/internal/edits"
 	"github.com/lamelapablo/syncline/internal/graph"
@@ -57,6 +58,17 @@ func run() int {
 		fmt.Fprintf(os.Stderr, "syncline: %v\n", err)
 		return cli.ExitError
 	}
+	configPath, err := config.DefaultPath()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "syncline: %v\n", err)
+		return cli.ExitError
+	}
+	settings := config.File{Path: configPath}
+	cacheDir, err := cache.DefaultDir()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "syncline: %v\n", err)
+		return cli.ExitError
+	}
 	exe, err := os.Executable()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "syncline: %v\n", err)
@@ -73,11 +85,13 @@ func run() int {
 		Auth:     authClient,
 		Tokens:   tokens,
 		Graph:    graphClient,
-		Mount:    newMount(graphClient, syncRoot),
+		Mount:    newMount(graphClient, syncRoot, cacheDir, settings),
 		SyncRoot: syncRoot,
 
 		Background: &systemd.Installer{UnitDir: unitDir, Exe: exe, Systemctl: systemd.Systemctl},
 		Menu:       &desktop.Menu{Dir: menuDir, Exe: exe},
+		Settings:   settings,
+		CacheUsed:  cache.New(cacheDir, graphClient).Used,
 		Notify:     (&desktop.Notifier{Busctl: desktop.Busctl}).Notice,
 		Status:     ipc.Bus{}.Status,
 		Free:       ipc.Bus{}.Free,
@@ -98,7 +112,7 @@ func stopSignals() []os.Signal {
 
 // newMount returns a function that opens the state and the content cache and
 // runs the files-on-demand service on syncRoot until its context ends.
-func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
+func newMount(client *graph.Client, syncRoot, cacheDir string, settings config.File) cli.MountFunc {
 	return func(ctx context.Context, ready func()) (err error) {
 		statePath, err := state.DefaultPath()
 		if err != nil {
@@ -113,11 +127,6 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 				err = fmt.Errorf("closing state: %w", cerr)
 			}
 		}()
-
-		cacheDir, err := cache.DefaultDir()
-		if err != nil {
-			return err
-		}
 
 		logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 		contents := cache.New(cacheDir, client)
@@ -142,9 +151,13 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 			State:     store,
 			Refresher: &meta.Refresher{Remote: client, State: store},
 			Cache:     contents,
-			Uploader:  &edits.Uploader{Edits: localEdits, Remote: client, Delay: edits.DefaultDelay},
-			Notifier:  &desktop.Notifier{Busctl: desktop.Busctl},
-			Logger:    logger,
+			CacheLimit: func() (int64, error) {
+				c, err := settings.Load()
+				return c.CacheLimit, err
+			},
+			Uploader: &edits.Uploader{Edits: localEdits, Remote: client, Delay: edits.DefaultDelay},
+			Notifier: &desktop.Notifier{Busctl: desktop.Busctl},
+			Logger:   logger,
 		}
 		var server *ipc.Server // nil without a D-Bus
 		svc.OnReady = func() {
