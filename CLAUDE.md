@@ -45,7 +45,8 @@ Testing conventions:
   optional scope, for example `feat(auth): request device code`.
 - Subject line in the imperative mood, at most 72 characters, no trailing
   period. Add a body when the "why" is not obvious.
-- No `Co-Authored-By` or other AI attribution trailers in commit messages.
+- No `Co-Authored-By` or other AI attribution in commit messages or in the descriptions
+  of pull requests.
 - Default branch is `main`. Nobody pushes to it: every change goes in a short-lived
   branch (`feat/...`, `fix/...`, `docs/...`), one task each, and a pull request.
 - A pull request is squashed into one commit, whose subject is the pull request's title,

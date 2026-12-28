@@ -23,7 +23,7 @@ For anything large, open an issue first, so that nobody works in vain.
    becomes one commit with that title.
 5. If users will notice the change, add it to `## Unreleased` in
    [`CHANGELOG.md`](CHANGELOG.md).
-6. Open a pull request that says what changes for the user and how you tried it. It can
+6. Open a pull request that says what changes for the user and how you tested it. It can
    be merged once the checks pass.
 
 Changes that delete, overwrite or rename files need special care: a mistake there
