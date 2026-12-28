@@ -5,7 +5,7 @@ first when picking the project up, on any machine. Update it at the end of
 every task that changes what works, what is known to be broken, or what
 comes next.
 
-_Last updated: 2026-12-27._
+_Last updated: 2026-12-28._
 
 ## Current state
 
@@ -86,6 +86,7 @@ files, 838 folders), not only in unit tests:
   freed the one opened first.
 - *Always keep on this device* (2026-12-27, WSL2) worked on the folder `testing` of the
   real OneDrive. Freeing it afterwards removed the mark and the downloads.
+- The checks on GitHub Actions (2026-12-28) pass, with the FUSE tests and the plugin.
 
 **Not verified yet:**
 
@@ -94,7 +95,6 @@ files, 838 folders), not only in unit tests:
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - Conflict notifications on Plasma.
-- The checks on GitHub Actions: written and linted, but they have not run yet.
 - `syncline keep` following changes made on OneDrive, and working offline, on the
   real OneDrive.
 - Continuing a large upload after losing the connection, on the real OneDrive.
