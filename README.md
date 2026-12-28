@@ -366,9 +366,12 @@ $ gofmt -l . && go vet ./... && golangci-lint run && go test -race ./...
 
 - **Test-driven development:** write a failing test, make it pass with the
   simplest code, then refactor.
+- **Pull requests:** nothing is pushed to `main`. Each task has a short-lived branch and
+  a pull request, which becomes one commit when it is merged.
 - **Checks on GitHub:** [`checks.yml`](.github/workflows/checks.yml) runs all of the above,
   the plugin's tests and a search for known vulnerabilities on every push to `main`
-  and every pull request.
+  and every pull request. A pull request cannot be merged until they pass. CodeQL also
+  looks for security problems.
 - **Small commits** using [Conventional Commits](https://www.conventionalcommits.org/),
   for example `feat(auth): request device code` or `test(cli): cover unknown commands`.
 

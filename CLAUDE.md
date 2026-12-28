@@ -46,7 +46,10 @@ Testing conventions:
 - Subject line in the imperative mood, at most 72 characters, no trailing
   period. Add a body when the "why" is not obvious.
 - No `Co-Authored-By` or other AI attribution trailers in commit messages.
-- Default branch is `main`.
+- Default branch is `main`. Nobody pushes to it: every change goes in a short-lived
+  branch (`feat/...`, `fix/...`, `docs/...`), one task each, and a pull request.
+- A pull request is squashed into one commit, whose subject is the pull request's title,
+  so the title follows Conventional Commits. The developer merges it.
 - Keep `README.md` up to date when commands, setup steps or tooling change.
 - Keep `docs/status.md` up to date: at the end of every task that changes what
   works, what was verified, known limitations or the next steps, update it

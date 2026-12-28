@@ -19,8 +19,12 @@ For anything large, open an issue first, so that nobody works in vain.
 3. Run the [checks](README.md#before-every-commit), and `make -C dolphin test` if you
    changed the plugin.
 4. Use [Conventional Commits](https://www.conventionalcommits.org/), such as
-   `fix(cache): keep files that are open`. The release notes are made from them.
-5. Open a pull request that says what changes for the user and how you tried it.
+   `fix(cache): keep files that are open`, also for the title of the pull request: it
+   becomes one commit with that title.
+5. If users will notice the change, add it to `## Unreleased` in
+   [`CHANGELOG.md`](CHANGELOG.md).
+6. Open a pull request that says what changes for the user and how you tried it. It can
+   be merged once the checks pass.
 
 Changes that delete, overwrite or rename files need special care: a mistake there
 loses somebody's data.

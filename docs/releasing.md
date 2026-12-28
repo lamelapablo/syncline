@@ -30,7 +30,7 @@ first, such as `v0.2.0-rc1`, is published as a pre-release.
 ## Steps
 
 1. In [`CHANGELOG.md`](../CHANGELOG.md), written for users, rename the `## Unreleased`
-   section to `## v0.2.0`. Commit it, push it, and wait for the checks to pass.
+   section to `## v0.2.0`. Merge that in a pull request.
 2. Optional: rehearse it. This leaves a draft release that only maintainers see.
    Delete the draft afterwards.
 
@@ -42,6 +42,7 @@ first, such as `v0.2.0-rc1`, is published as a pre-release.
 3. Tag that commit and push the tag:
 
    ```console
+   $ git switch main && git pull
    $ git tag -a v0.2.0 -m "v0.2.0"
    $ git push origin v0.2.0
    ```
@@ -59,6 +60,6 @@ first, such as `v0.2.0-rc1`, is published as a pre-release.
    $ git push origin HEAD:master
    ```
 
-If it fails, nothing was published: delete the tag (`git push --delete origin v0.2.0`
-and `git tag -d v0.2.0`), fix the problem and tag again. **Once published, never move
-a tag**: someone may have installed it. Publish a new version instead.
+If it fails, nothing was published. Run it again if the cause was passing. Otherwise fix
+the problem and use the next number, such as `v0.2.1`: a rule of the repository does not
+let anyone move or delete version tags, because someone may have installed that version.
