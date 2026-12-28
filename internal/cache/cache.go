@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 )
 
 // Downloader fetches a file's content. *graph.Client implements it.
@@ -39,8 +40,33 @@ type Cache struct {
 
 // download is a download in progress that other callers can wait for.
 type download struct {
-	done chan struct{} // closed when the download finishes
-	err  error         // valid once done is closed
+	id       string
+	received atomic.Int64  // bytes so far
+	done     chan struct{} // closed when the download finishes
+	err      error         // valid once done is closed
+}
+
+// Write counts the bytes of p. It lets io.MultiWriter report the progress.
+func (d *download) Write(p []byte) (int, error) {
+	d.received.Add(int64(len(p)))
+	return len(p), nil
+}
+
+// Download describes a download in progress.
+type Download struct {
+	ID       string // of the item
+	Received int64  // bytes so far
+}
+
+// Downloads returns the downloads in progress, in no particular order.
+func (c *Cache) Downloads() []Download {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var all []Download
+	for _, d := range c.inflight {
+		all = append(all, Download{ID: d.id, Received: d.received.Load()})
+	}
+	return all
 }
 
 // New returns a Cache that stores contents in dir and fetches them with
@@ -76,14 +102,14 @@ func (c *Cache) Get(ctx context.Context, id, ctag string) (string, error) {
 	c.mu.Lock()
 	dl, running := c.inflight[path]
 	if !running {
-		dl = &download{done: make(chan struct{})}
+		dl = &download{id: id, done: make(chan struct{})}
 		c.inflight[path] = dl
 	}
 	c.mu.Unlock()
 
 	if !running {
 		// We are the first caller: download, then tell everyone waiting.
-		dl.err = c.fetch(ctx, id, path)
+		dl.err = c.fetch(ctx, dl, path)
 		c.mu.Lock()
 		delete(c.inflight, path)
 		c.mu.Unlock()
@@ -121,9 +147,9 @@ func (c *Cache) Adopt(id, ctag, src string) error {
 	return removeOthers(dir, filepath.Base(path))
 }
 
-// fetch downloads the item to a temporary file and renames it to path, then
+// fetch downloads the item of dl to a temporary file and renames it to path, then
 // removes the item's other versions.
-func (c *Cache) fetch(ctx context.Context, id, path string) (err error) {
+func (c *Cache) fetch(ctx context.Context, dl *download, path string) (err error) {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
@@ -138,7 +164,7 @@ func (c *Cache) fetch(ctx context.Context, id, path string) (err error) {
 		}
 	}()
 
-	if _, err := c.Remote.Download(ctx, id, tmp); err != nil {
+	if _, err := c.Remote.Download(ctx, dl.id, io.MultiWriter(tmp, dl)); err != nil {
 		_ = tmp.Close()
 		return err
 	}
