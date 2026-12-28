@@ -40,6 +40,7 @@ var ErrNotRunning = errors.New("syncline is not running")
 type Service interface {
 	Status(ctx context.Context) (mount.Status, error)
 	Free(ctx context.Context, path string) (mount.Freed, error)
+	Files(ctx context.Context, path string) (map[string]mount.FileState, error)
 }
 
 // Bus is a D-Bus. Its zero value is the user's.
@@ -62,8 +63,8 @@ func (b Bus) connect(ctx context.Context) (*dbus.Conn, error) {
 }
 
 // Serve passes the requests of other programs on to service, in the background,
-// until stop is called.
-func (b Bus) Serve(service Service) (stop func() error, err error) {
+// until the server is closed.
+func (b Bus) Serve(service Service) (*Server, error) {
 	conn, err := b.connect(context.Background())
 	if err != nil {
 		return nil, err
@@ -79,7 +80,21 @@ func (b Bus) Serve(service Service) (stop func() error, err error) {
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("taking the name on D-Bus: %w", err), conn.Close())
 	}
-	return conn.Close, nil
+	return &Server{conn: conn}, nil
+}
+
+// Server is a service on the bus.
+type Server struct {
+	conn *dbus.Conn
+}
+
+// Close takes the service off the bus.
+func (s *Server) Close() error { return s.conn.Close() }
+
+// FilesChanged tells the programs that show the state of files, such as
+// Dolphin's plugin, that it changed in these folders.
+func (s *Server) FilesChanged(folders []string) error {
+	return s.conn.Emit(objectPath, interfaceName+".FilesChanged", folders)
 }
 
 // exported has the methods that D-Bus offers: all the exported ones.
@@ -106,13 +121,31 @@ func (e exported) Free(path string) (files, bytes, busy int64, _ *dbus.Error) {
 	ctx, cancel := context.WithTimeout(context.Background(), freeTimeout)
 	defer cancel()
 	freed, err := e.service.Free(ctx, path)
-	if errors.Is(err, state.ErrNotFound) {
-		return 0, 0, 0, dbus.NewError(errNotFound, []any{err.Error()})
-	}
 	if err != nil {
-		return 0, 0, 0, dbus.MakeFailedError(err)
+		return 0, 0, 0, toBus(err)
 	}
 	return freed.Files, freed.Bytes, freed.Busy, nil
+}
+
+// Files returns the state of what is in the folder at path on the drive, by
+// name: "online", "local" or "syncing". The signal FilesChanged, with a list of
+// folders, says when to ask again.
+func (e exported) Files(path string) (map[string]mount.FileState, *dbus.Error) {
+	ctx, cancel := context.WithTimeout(context.Background(), answerTimeout)
+	defer cancel()
+	files, err := e.service.Files(ctx, path)
+	if err != nil {
+		return nil, toBus(err)
+	}
+	return files, nil
+}
+
+// toBus converts err to an error that call understands.
+func toBus(err error) *dbus.Error {
+	if errors.Is(err, state.ErrNotFound) {
+		return dbus.NewError(errNotFound, []any{err.Error()})
+	}
+	return dbus.MakeFailedError(err)
 }
 
 // Status asks the running Syncline what it is doing.

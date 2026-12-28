@@ -10,8 +10,10 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,6 +38,7 @@ type Cache struct {
 
 	mu       sync.Mutex
 	inflight map[string]*download // by content path
+	changed  map[string]bool      // IDs of items; see TakeChanged
 }
 
 // download is a download in progress that other callers can wait for.
@@ -112,6 +115,9 @@ func (c *Cache) Get(ctx context.Context, id, ctag string) (string, error) {
 		dl.err = c.fetch(ctx, dl, path)
 		c.mu.Lock()
 		delete(c.inflight, path)
+		if dl.err == nil {
+			c.markChanged(id)
+		}
 		c.mu.Unlock()
 		close(dl.done)
 	}
@@ -129,7 +135,30 @@ func (c *Cache) Get(ctx context.Context, id, ctag string) (string, error) {
 
 // Remove drops every cached version of the item.
 func (c *Cache) Remove(id string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if _, err := os.Stat(c.itemDir(id)); err == nil {
+		c.markChanged(id)
+	}
 	return os.RemoveAll(c.itemDir(id))
+}
+
+// TakeChanged returns the IDs of the items whose content was added or removed
+// since the last call.
+func (c *Cache) TakeChanged() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	ids := slices.Collect(maps.Keys(c.changed))
+	c.changed = nil
+	return ids
+}
+
+// markChanged records a change for TakeChanged. c.mu must be held.
+func (c *Cache) markChanged(id string) {
+	if c.changed == nil {
+		c.changed = make(map[string]bool)
+	}
+	c.changed[id] = true
 }
 
 // ErrDownloading means the item was left alone because it is being downloaded.
@@ -152,6 +181,7 @@ func (c *Cache) Free(id string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	c.markChanged(id)
 	var size int64
 	for _, e := range entries {
 		if info, err := e.Info(); err == nil { // else it is gone already
@@ -173,6 +203,9 @@ func (c *Cache) Adopt(id, ctag, src string) error {
 	if err := os.Rename(src, path); err != nil {
 		return err
 	}
+	c.mu.Lock()
+	c.markChanged(id)
+	c.mu.Unlock()
 	return removeOthers(dir, filepath.Base(path))
 }
 

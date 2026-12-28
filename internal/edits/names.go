@@ -33,8 +33,8 @@ func validName(name string) bool {
 // open document: vim, LibreOffice, Kate and Microsoft Office.
 var localOnlyPatterns = []string{".*.sw[a-p]", ".~lock.*#", ".*.kate-swp", "~$*"}
 
-// localOnly reports whether a file called name is never uploaded.
-func localOnly(name string) bool {
+// LocalOnly reports whether a file called name is never uploaded.
+func LocalOnly(name string) bool {
 	return slices.ContainsFunc(localOnlyPatterns, func(pattern string) bool {
 		ok, err := filepath.Match(pattern, name)
 		return ok && err == nil

@@ -49,7 +49,7 @@ func (u *Uploader) Status(ctx context.Context) (Status, error) {
 		if err != nil {
 			return Status{}, err
 		}
-		if !localOnly(item.Name) {
+		if !LocalOnly(item.Name) {
 			s.Waiting = append(s.Waiting, item.Name)
 		}
 	}

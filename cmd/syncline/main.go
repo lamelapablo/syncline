@@ -137,9 +137,6 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 			}
 		}()
 
-		stopServing := func() error { return nil }
-		defer func() { _ = stopServing() }() // the bus notices anyway when we end
-
 		svc := &mount.Service{
 			Dir:       syncRoot,
 			State:     store,
@@ -149,17 +146,26 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 			Notifier:  &desktop.Notifier{Busctl: desktop.Busctl},
 			Logger:    logger,
 		}
+		var server *ipc.Server // nil without a D-Bus
 		svc.OnReady = func() {
 			ready()
-			if stop, err := (ipc.Bus{}).Serve(svc); err != nil {
-				logger.Warn("'syncline status' and 'syncline free' will not work", "err", err)
+			if started, err := (ipc.Bus{}).Serve(svc); err != nil {
+				logger.Warn("'syncline status', 'syncline free' and the icons in Dolphin will not work", "err", err)
 			} else {
-				stopServing = stop
+				server = started
+				svc.OnFilesChanged = func(folders []string) {
+					_ = server.FilesChanged(folders) // fails only if the bus is gone
+				}
 			}
 			if err := systemd.NotifyReady(os.Getenv("NOTIFY_SOCKET")); err != nil {
 				logger.Warn("systemd does not know that the service is ready", "err", err)
 			}
 		}
+		defer func() {
+			if server != nil {
+				_ = server.Close() // the bus notices anyway when we end
+			}
+		}()
 		return svc.Run(ctx)
 	}
 }

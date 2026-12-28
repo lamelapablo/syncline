@@ -5,12 +5,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os/exec"
 	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/godbus/dbus/v5"
 
 	"github.com/lamelapablo/syncline/internal/edits"
 	"github.com/lamelapablo/syncline/internal/mount"
@@ -47,6 +50,11 @@ func startBus(t *testing.T) (address string) {
 type fakeService struct {
 	status func() (mount.Status, error)
 	free   func(path string) (mount.Freed, error)
+	files  func(path string) (map[string]mount.FileState, error)
+}
+
+func (f fakeService) Files(_ context.Context, path string) (map[string]mount.FileState, error) {
+	return f.files(path)
 }
 
 func (f fakeService) Status(context.Context) (mount.Status, error) { return f.status() }
@@ -62,7 +70,7 @@ func TestFree(t *testing.T) {
 	}
 
 	want := mount.Freed{Files: 2, Bytes: 5 << 30, Busy: 1}
-	stop, err := bus.Serve(fakeService{free: func(path string) (mount.Freed, error) {
+	server, err := bus.Serve(fakeService{free: func(path string) (mount.Freed, error) {
 		switch path {
 		case "/Año 1":
 			return want, nil
@@ -74,7 +82,7 @@ func TestFree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = stop() }()
+	defer func() { _ = server.Close() }()
 	if got, err := bus.Free(ctx, "/Año 1"); err != nil || got != want {
 		t.Errorf("Free() = %+v, %v; want %+v", got, err, want)
 	}
@@ -101,7 +109,7 @@ func TestStatus(t *testing.T) {
 		err    error
 	}
 	var next atomic.Pointer[answer]
-	stop, err := bus.Serve(fakeService{status: func() (mount.Status, error) {
+	server, err := bus.Serve(fakeService{status: func() (mount.Status, error) {
 		a := next.Load()
 		return a.status, a.err
 	}})
@@ -131,10 +139,61 @@ func TestStatus(t *testing.T) {
 	if _, err := bus.Serve(nil); err == nil {
 		t.Error("a second Serve() succeeded, want an error")
 	}
-	if err := stop(); err != nil {
+	if err := server.Close(); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := bus.Status(ctx); !errors.Is(err, ErrNotRunning) {
 		t.Errorf("Status() after stopping: error = %v, want %v", err, ErrNotRunning)
+	}
+}
+
+// Dolphin's plugin is not written in Go, so this checks what goes over the bus.
+func TestFiles(t *testing.T) {
+	bus := Bus{Address: startBus(t)}
+	server, err := bus.Serve(fakeService{files: func(path string) (map[string]mount.FileState, error) {
+		if path != "/Año 1" {
+			return nil, state.ErrNotFound
+		}
+		return map[string]mount.FileState{"a": mount.Online, "b": mount.Syncing}, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = server.Close() }()
+
+	conn, err := dbus.Connect(bus.Address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	object := conn.Object("io.github.lamelapablo.Syncline1", "/io/github/lamelapablo/Syncline1")
+	var got map[string]string
+	if err := object.Call("io.github.lamelapablo.Syncline1.Files", 0, "/Año 1").Store(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := map[string]string{"a": "online", "b": "syncing"}; !maps.Equal(got, want) {
+		t.Errorf("Files() = %v, want %v", got, want)
+	}
+	var busErr dbus.Error
+	if err := object.Call("io.github.lamelapablo.Syncline1.Files", 0, "/x").Err; !errors.As(err, &busErr) ||
+		busErr.Name != "io.github.lamelapablo.Syncline1.Error.NotFound" {
+		t.Errorf("Files(missing) error = %v, want NotFound", err)
+	}
+
+	if err := conn.AddMatchSignal(dbus.WithMatchInterface("io.github.lamelapablo.Syncline1")); err != nil {
+		t.Fatal(err)
+	}
+	signals := make(chan *dbus.Signal, 1)
+	conn.Signal(signals)
+	if err := server.FilesChanged([]string{"/", "/Año 1"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case s := <-signals:
+		if s.Name != "io.github.lamelapablo.Syncline1.FilesChanged" || !reflect.DeepEqual(s.Body, []any{[]string{"/", "/Año 1"}}) {
+			t.Errorf("signal = %s %v, want FilesChanged with the folders", s.Name, s.Body)
+		}
+	case <-time.After(10 * time.Second):
+		t.Error("the signal did not arrive")
 	}
 }

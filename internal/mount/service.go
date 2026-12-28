@@ -55,6 +55,11 @@ type Service struct {
 
 	Notifier Notifier // tells the user what happened; may be nil
 
+	// OnFilesChanged, if set before OnReady returns, is called with the paths
+	// of the folders in which files changed their state; see Files.
+	OnFilesChanged func(folders []string)
+	WatchInterval  time.Duration // DefaultWatchInterval if zero
+
 	Logger  *slog.Logger // nil discards log messages
 	OnReady func()       // called once the filesystem is mounted
 
@@ -114,6 +119,14 @@ func (s *Service) Run(ctx context.Context) error {
 
 	ticker := time.NewTicker(orDefault(s.Interval, DefaultInterval))
 	defer ticker.Stop()
+
+	if s.OnFilesChanged != nil {
+		var watching sync.WaitGroup
+		watchCtx, stopWatching := context.WithCancel(ctx)
+		watching.Go(func() { s.watchFiles(watchCtx) })
+		defer watching.Wait()
+		defer stopWatching()
+	}
 
 	stopUploads := s.startUploads(ctx)
 	defer stopUploads()

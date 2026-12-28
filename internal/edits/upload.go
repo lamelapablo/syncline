@@ -195,7 +195,7 @@ func (u *Uploader) begin(ctx context.Context, p state.Pending, class Size) (*job
 	if err != nil {
 		return nil, err
 	}
-	if localOnly(item.Name) {
+	if LocalOnly(item.Name) {
 		return nil, nil
 	}
 	return u.Edits.openIdle(p, item, class, limit)
