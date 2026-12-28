@@ -395,3 +395,5 @@ Syncline is free software: you can redistribute it and/or modify it under the te
 of the GNU General Public License as published by the Free Software Foundation,
 either version 3 of the License, or (at your option) any later version. It comes
 without any warranty. See [`LICENSE`](LICENSE).
+
+The logo was designed with Google Gemini and redrawn as an SVG.
