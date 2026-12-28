@@ -75,7 +75,7 @@ deletes it from OneDrive too.**
 
 A plugin shows where the content of each file is: a cloud (only on OneDrive), a
 green check (also on this computer) or arrows (being transferred, or waiting to be
-uploaded). A folder shows a cloud if anything in it is only on OneDrive. The plugin
+uploaded). A folder shows a cloud if anything in it is only on OneDrive, or if it is empty. The plugin
 is written in C++, the only language Dolphin accepts, and is installed for the
 whole system:
 

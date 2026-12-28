@@ -267,7 +267,8 @@ sequenceDiagram
 - **`getOverlays` never waits:** Dolphin calls it in the thread that draws its
   windows. It answers with what is known and corrects it later.
 - **One question per folder**, not per file.
-- **A folder** is `syncing` if anything inside is, or else `online` if anything is.
+- **A folder** is `syncing` if anything inside is, or else `online` if anything is,
+  or if it has no files.
   The search stops at the first such file.
 - **The signal names every folder above the file**, because their icons can change
   too. The service looks for changes once a second (`filesWatcher`).

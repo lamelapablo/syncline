@@ -15,7 +15,8 @@ import (
 type FileState string
 
 // The states of a file. A folder is Syncing if anything in it is, or else
-// Online if anything in it is.
+// Online if anything in it is. One without files is Online too: Local would
+// suggest that there is something to free.
 const (
 	Online  FileState = "online"  // only on OneDrive: downloaded when opened
 	Local   FileState = "local"   // also on this computer
@@ -65,7 +66,7 @@ func (s *Service) Files(ctx context.Context, path string) (map[string]FileState,
 			files[it.Name] = Syncing
 			continue
 		case it.IsFolder:
-			if online, err = s.anyOnline(ctx, it.ID, act); err != nil {
+			if online, err = s.isFolderOnline(ctx, it.ID, act); err != nil {
 				return nil, err
 			}
 		default:
@@ -115,9 +116,11 @@ func (s *Service) isOnline(it state.Item, act activity) bool {
 	return !act.keeping[it.ID] && !s.Cache.Has(it.ID, it.CTag)
 }
 
-// anyOnline reports whether a file somewhere in the folder is only on
-// OneDrive. It stops at the first one, so large folders are usually quick.
-func (s *Service) anyOnline(ctx context.Context, folderID string, act activity) (bool, error) {
+// isFolderOnline reports whether a file somewhere in the folder is only on
+// OneDrive, or there are no files at all. It stops at the first such file, so
+// large folders are usually quick.
+func (s *Service) isFolderOnline(ctx context.Context, folderID string, act activity) (bool, error) {
+	empty := true
 	folders := []string{folderID}
 	for i := 0; i < len(folders); i++ { // folders grows as they are found
 		children, err := s.State.Children(ctx, folders[i])
@@ -127,12 +130,15 @@ func (s *Service) anyOnline(ctx context.Context, folderID string, act activity) 
 		for _, it := range children {
 			if it.IsFolder {
 				folders = append(folders, it.ID)
-			} else if s.isOnline(it, act) {
+				continue
+			}
+			empty = false
+			if s.isOnline(it, act) {
 				return true, nil
 			}
 		}
 	}
-	return false, nil
+	return empty, nil
 }
 
 // above returns the IDs of the folders that contain the item, from the

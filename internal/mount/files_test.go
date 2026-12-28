@@ -61,7 +61,7 @@ func TestFiles(t *testing.T) {
 			t.Errorf("Files(%s) = %v, %v; want %v", path, got, err, want)
 		}
 	}
-	root := map[string]FileState{"online.txt": Online, "local.txt": Local, "Empty": Local, "Mixed": Online, "Local": Local}
+	root := map[string]FileState{"online.txt": Online, "local.txt": Local, "Empty": Online, "Mixed": Online, "Local": Local}
 	check("/", root)
 	check("/Mixed", map[string]FileState{"local.txt": Local, "online.txt": Online})
 	check("/Empty", map[string]FileState{})
@@ -90,6 +90,7 @@ func TestFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("/Empty", map[string]FileState{".a.swp": Local})
+	root["Empty"] = Local // no longer empty
 	check("/", root)
 
 	for _, path := range []string{"/nope", "/online.txt"} {
