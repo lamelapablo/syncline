@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call: # release.yml runs them too
 
 permissions:
   contents: read
@@ -74,3 +75,9 @@ jobs:
         run: |
           pacman -U --noconfirm packaging/arch/*.pkg.tar.zst
           syncline version
+      - uses: actions/upload-artifact@v7
+        with:
+          name: arch-package
+          path: packaging/arch/*.pkg.tar.zst
+          if-no-files-found: error
+          retention-days: 7

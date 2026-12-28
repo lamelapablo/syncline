@@ -23,6 +23,7 @@ verified, known limitations and the next steps.
    metadata, and how paths are rebuilt from parent IDs.
 8. [Testing](testing.md): how the code is tested without a network, a real
    clock or a real terminal.
+9. [Releasing](releasing.md): how a version tag becomes a package to download.
 
 ## Viewing the diagrams
 

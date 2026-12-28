@@ -5,11 +5,12 @@
 
 _repo=$(realpath "$startdir/../..")
 
-# 0.1.0.r3.g1234567 is three commits after v0.1.0. There is no pkgver() because
+# The commit tagged v0.1.0 is 0.1.0, and 0.1.0.r3.g1234567 is three commits later.
+# v0.2.0-rc1 becomes 0.2.0rc1, which pacman takes as older than 0.2.0. There is no pkgver() because
 # makepkg would write its result into this file, which is in the repository.
 _version() {
-  git -C "$_repo" describe --tags --long --match 'v*' 2>/dev/null |
-    sed -E 's/^v//; s/-([0-9]+-g)/.r\1/; s/-/./g' | grep . ||
+  git -C "$_repo" describe --tags --match 'v*' 2>/dev/null |
+    sed -E 's/^v//; s/-([0-9]+)-(g[0-9a-f]+)$/.r\1.\2/; s/-//g' | grep . ||
     printf '0.0.0.r%s.g%s' "$(git -C "$_repo" rev-list --count HEAD)" "$(git -C "$_repo" rev-parse --short HEAD)"
 }
 
@@ -28,6 +29,21 @@ optdepends=('dolphin: icons for the state of files, and menu entries')
 install=syncline.install
 source=("$pkgname::git+file://$_repo")
 sha256sums=('SKIP')
+
+# Go puts its libraries inside the program, and their licenses ask to come along.
+_library_licenses() {
+  local module dir files
+  go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Dir}}{{end}}{{end}}' ./cmd/syncline |
+    sort -u | while read -r module dir; do
+      mapfile -t files < <(find "$dir" -maxdepth 1 -type f \( -iname '*licen[sc]e*' -o -iname 'copying*' \
+        -o -iname 'copyright*' -o -iname 'notice*' -o -iname 'authors*' -o -iname 'patents*' \))
+      if [ ${#files[@]} -eq 0 ]; then
+        echo "no license found in $module" >&2
+        return 1
+      fi
+      install -Dm644 -t "$1/$module" "${files[@]}" || return
+    done
+}
 
 prepare() {
   cd "$pkgname"
@@ -54,4 +70,6 @@ package() {
   install -Dm755 build/syncline "$pkgdir/usr/bin/syncline"
   make -C dolphin DESTDIR="$pkgdir" install
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  _library_licenses "$pkgdir/usr/share/licenses/$pkgname/libraries"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname/libraries/go" /usr/share/licenses/go/LICENSE
 }

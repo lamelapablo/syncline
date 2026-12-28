@@ -72,6 +72,8 @@ GitHub Actions runs the same (`.github/workflows/checks.yml`); keep both in step
 ### Versions and license
 
 - Semantic versioning, from Git tags such as `v0.1.0`. `syncline version` shows it.
+- Pushing a tag publishes a release (`docs/releasing.md`). Its notes come from
+  `CHANGELOG.md`, which is written for users.
 - GPL-3.0-or-later. New dependencies must have a compatible license.
 
 ## Go practices

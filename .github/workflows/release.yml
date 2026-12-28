@@ -1,0 +1,61 @@
+name: Release
+
+# Pushing a version tag publishes it. Running this by hand rehearses it: it does the
+# same, but leaves a draft that only the maintainers see. See docs/releasing.md.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version to rehearse, such as v0.1.0. It must be in CHANGELOG.md.
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  VERSION: ${{ inputs.version || github.ref_name }}
+
+jobs:
+  notes:
+    name: Notes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the version is in the changelog
+        run: sh packaging/release-notes.sh "$VERSION"
+
+  checks:
+    needs: notes
+    uses: ./.github/workflows/checks.yml
+
+  publish:
+    name: Publish
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # to create the release
+    steps:
+      - uses: actions/checkout@v7
+      # The very package that was built, tested and installed by the checks.
+      - uses: actions/download-artifact@v8
+        with:
+          name: arch-package
+          path: dist
+      - name: Check that the package has this version
+        if: github.event_name == 'push'
+        run: |
+          version=$(echo "${VERSION#v}" | tr -d -)
+          test -f "dist/syncline-$version-1-x86_64.pkg.tar.zst" || { ls dist; exit 1; }
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ github.event_name != 'push' }}
+        run: |
+          sh packaging/release-notes.sh "$VERSION" > notes.md
+          case $VERSION in *-*) prerelease=true ;; *) prerelease=false ;; esac
+          gh release create "$VERSION" dist/*.pkg.tar.zst --title "$VERSION" \
+            --notes-file notes.md --draft="$DRAFT" --prerelease="$prerelease"

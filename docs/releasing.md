@@ -1,0 +1,51 @@
+# Releasing a version
+
+Pushing a version tag makes GitHub build, test and publish that version. Nothing is
+built by hand, so every release comes from a commit that anyone can see.
+
+```mermaid
+flowchart LR
+    tag["git push origin v0.1.0"] --> notes["Notes:<br/>is it in CHANGELOG.md?"]
+    notes --> checks["Checks:<br/>tests, Dolphin plugin,<br/>build and install the package"]
+    checks -- "the package, as tested" --> publish["Publish:<br/>GitHub release"]
+    checks -- "something fails" --> stop["Nothing is published"]
+```
+
+The steps are in `.github/workflows/release.yml`. It runs the same checks as every
+push (`checks.yml`), and publishes the package that those checks built and installed.
+
+## Choosing the number
+
+Versions are `vMAJOR.MINOR.PATCH`, from [semantic versioning](https://semver.org/):
+
+| Change | Example |
+| --- | --- |
+| Only fixes | `v0.1.0` → `v0.1.1` |
+| Something new | `v0.1.1` → `v0.2.0` |
+| Something that worked stops working the same way | `v1.4.0` → `v2.0.0` |
+
+While it starts with `0`, users know that anything may still change. A version to try
+first, such as `v0.2.0-rc1`, is published as a pre-release.
+
+## Steps
+
+1. Add a `## v0.2.0` section at the top of [`CHANGELOG.md`](../CHANGELOG.md), written
+   for users. Commit it, push it, and wait for the checks to pass.
+2. Optional: rehearse it. This leaves a draft release that only maintainers see.
+   Delete the draft afterwards.
+
+   ```console
+   $ gh workflow run release.yml -f version=v0.2.0
+   $ gh release delete v0.2.0
+   ```
+
+3. Tag that commit and push the tag:
+
+   ```console
+   $ git tag -a v0.2.0 -m "v0.2.0"
+   $ git push origin v0.2.0
+   ```
+
+If it fails, nothing was published: delete the tag (`git push --delete origin v0.2.0`
+and `git tag -d v0.2.0`), fix the problem and tag again. **Once published, never move
+a tag**: someone may have installed it. Publish a new version instead.
