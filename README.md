@@ -35,42 +35,44 @@ Microsoft; OneDrive is a trademark of Microsoft.
 
 Syncline is not in any package repository yet, so for now you build it yourself.
 
+In the commands below, `$` stands for the terminal's prompt. Do not type or copy it.
+
 ### Arch-based distributions
 
 This builds a package with the program and its icons for Dolphin, and installs it
 with `pacman`. It has been tried on CachyOS.
 
-```bash
-sudo pacman -S --needed base-devel git
-git clone https://github.com/lamelapablo/syncline.git
-cd syncline/packaging/arch
-makepkg -csi
+```console
+$ sudo pacman -S --needed base-devel git
+$ git clone https://github.com/lamelapablo/syncline.git
+$ cd syncline/packaging/arch
+$ makepkg -csi
 ```
 
 Then sign in to your Microsoft account, and start it, now and whenever you log in.
 `~/OneDrive` must be empty or not exist:
 
-```bash
-syncline login
-syncline service install
+```console
+$ syncline login
+$ syncline service install
 ```
 
 Your files are now in `~/OneDrive`. Restart Dolphin to see the icons.
 
 **To update**, run this in `syncline/packaging/arch`:
 
-```bash
-git pull
-makepkg -csi
-systemctl --user restart syncline
+```console
+$ git pull
+$ makepkg -csi
+$ systemctl --user restart syncline
 ```
 
 **To uninstall**, first check with `syncline status` that nothing is waiting to be
 uploaded. Your files stay on OneDrive.
 
-```bash
-syncline service uninstall
-sudo pacman -R syncline
+```console
+$ syncline service uninstall
+$ sudo pacman -R syncline
 ```
 
 <details>
@@ -79,12 +81,12 @@ sudo pacman -R syncline
 Remove Dolphin's plugin first, because `pacman` does not replace files it did not
 install. From the `syncline` folder:
 
-```bash
-sudo make -C dolphin uninstall
-cd packaging/arch
-makepkg -csi
-/usr/bin/syncline service install
-rm ~/go/bin/syncline
+```console
+$ sudo make -C dolphin uninstall
+$ cd packaging/arch
+$ makepkg -csi
+$ /usr/bin/syncline service install
+$ rm ~/go/bin/syncline
 ```
 
 You stay signed in, and downloaded files are kept.
@@ -96,10 +98,10 @@ You stay signed in, and downloaded files are kept.
 These should work, but are untested. You need Go 1.21 or later (it downloads the
 version Syncline needs), Git and FUSE 3 (usually a package called `fuse3`).
 
-```bash
-git clone https://github.com/lamelapablo/syncline.git
-cd syncline
-go install ./cmd/syncline
+```console
+$ git clone https://github.com/lamelapablo/syncline.git
+$ cd syncline
+$ go install ./cmd/syncline
 ```
 
 The program goes to `~/go/bin`. If your shell does not find `syncline`, add that
@@ -111,27 +113,27 @@ To uninstall, run `syncline service uninstall` and delete `~/go/bin/syncline`.
 
 ## Usage
 
-```bash
-syncline login        # sign in to your Microsoft account
-syncline whoami       # show the signed-in account
-syncline ls [path]    # list files in a OneDrive folder (default: /)
-syncline mount        # show OneDrive in ~/OneDrive until Ctrl+C
-syncline status       # show what is being uploaded and downloaded
-syncline free <path>...      # delete downloaded copies, keeping the files on OneDrive
-syncline keep <path>...      # download files or folders and always keep them here
-syncline limit [size|none]   # show or set the space for downloaded files
-syncline service install     # keep it mounted in the background, from login
-syncline service uninstall   # stop that and remove it
-syncline version      # show the version
-syncline help         # show help
+```console
+$ syncline login        # sign in to your Microsoft account
+$ syncline whoami       # show the signed-in account
+$ syncline ls [path]    # list files in a OneDrive folder (default: /)
+$ syncline mount        # show OneDrive in ~/OneDrive until Ctrl+C
+$ syncline status       # show what is being uploaded and downloaded
+$ syncline free <path>...      # delete downloaded copies, keeping the files on OneDrive
+$ syncline keep <path>...      # download files or folders and always keep them here
+$ syncline limit [size|none]   # show or set the space for downloaded files
+$ syncline service install     # keep it mounted in the background, from login
+$ syncline service uninstall   # stop that and remove it
+$ syncline version      # show the version
+$ syncline help         # show help
 ```
 
 Exit codes: `0` success, `1` the command failed, `2` invalid usage.
 
 ### Signing in
 
-```bash
-syncline login
+```console
+$ syncline login
 ```
 
 It prints a URL and a code. Open the URL in any browser, enter
@@ -154,8 +156,8 @@ If Syncline is killed without unmounting, the folder stays "mounted" with
 nothing behind it ("Transport endpoint is not connected"). The next `mount`
 fixes it. To do it by hand:
 
-```bash
-fusermount3 -uz ~/OneDrive
+```console
+$ fusermount3 -uz ~/OneDrive
 ```
 
 ### Uploads and downloads
@@ -170,16 +172,16 @@ shows those by itself; without a desktop you need a program such as `dunst`.
 
 To see the progress, and what is waiting to be uploaded:
 
-```bash
-syncline status
-watch -n 1 syncline status   # keep it on screen, until Ctrl+C
+```console
+$ syncline status
+$ watch -n 1 syncline status   # keep it on screen, until Ctrl+C
 ```
 
 ### Freeing up space
 
-```bash
-syncline free ~/OneDrive/Videos   # one folder
-syncline free ~/OneDrive          # everything
+```console
+$ syncline free ~/OneDrive/Videos   # one folder
+$ syncline free ~/OneDrive          # everything
 ```
 
 This deletes the downloaded copies of what is there, which stays on OneDrive and is
@@ -191,8 +193,8 @@ deletes it from OneDrive too.**
 
 ### Always keeping files here
 
-```bash
-syncline keep ~/OneDrive/Documents
+```console
+$ syncline keep ~/OneDrive/Documents
 ```
 
 This does the opposite: it downloads the folder and
@@ -203,10 +205,10 @@ if less than 1 GB of the disk would stay free.
 
 ### Limiting the space
 
-```bash
-syncline limit         # show the limit and the space in use
-syncline limit 20GB    # change it
-syncline limit none    # remove it
+```console
+$ syncline limit         # show the limit and the space in use
+$ syncline limit 20GB    # change it
+$ syncline limit none    # remove it
 ```
 
 Downloaded files may take up 10 GB, without counting those always kept. Beyond
@@ -223,10 +225,10 @@ cloud if anything in it is only on OneDrive, or if it is empty.
 The Arch package includes it. Otherwise, install it for the whole system. It is
 written in C++, the only language Dolphin accepts:
 
-```bash
-cd dolphin
-make
-sudo make install     # sudo make uninstall removes it
+```console
+$ cd dolphin
+$ make
+$ sudo make install     # sudo make uninstall removes it
 ```
 
 It needs `make`, a C++ compiler and what Dolphin itself uses (`qt6-base`, `kio`).
@@ -239,8 +241,8 @@ need a connection. Deleted files go to OneDrive's recycle bin.
 
 ### In the background
 
-```bash
-syncline service install
+```console
+$ syncline service install
 ```
 
 This adds a systemd user service, so that no terminal has
@@ -250,11 +252,11 @@ own first: only one can run at a time.
 
 To look after it:
 
-```bash
-systemctl --user status syncline   # see whether it runs
-journalctl --user -u syncline      # read its messages
-systemctl --user stop syncline     # stop it until the next login
-syncline service uninstall         # remove it
+```console
+$ systemctl --user status syncline   # see whether it runs
+$ journalctl --user -u syncline      # read its messages
+$ systemctl --user stop syncline     # stop it until the next login
+$ syncline service uninstall         # remove it
 ```
 
 On **WSL**, services do not keep the virtual machine running: Windows may shut
@@ -270,8 +272,8 @@ it down once no Linux program is open, and OneDrive with it.
 
 On Arch-based distributions (such as CachyOS):
 
-```bash
-sudo pacman -S go golangci-lint fuse3
+```console
+$ sudo pacman -S go golangci-lint fuse3
 ```
 
 ### Setting up a new machine
@@ -280,9 +282,9 @@ sudo pacman -S go golangci-lint fuse3
    (`sudo pacman -S git github-cli`).
 2. Sign in to GitHub and clone:
 
-   ```bash
-   gh auth login
-   gh repo clone lamelapablo/syncline ~/Projects/syncline
+   ```console
+   $ gh auth login
+   $ gh repo clone lamelapablo/syncline ~/Projects/syncline
    ```
 
 3. Set your git identity if this machine has none (`git config --global
@@ -290,8 +292,8 @@ sudo pacman -S go golangci-lint fuse3
 4. Open the folder in VS Code and install the recommended extensions.
 5. Check that everything builds and passes:
 
-   ```bash
-   gofmt -l . && go vet ./... && golangci-lint run && go test -race ./...
+   ```console
+   $ gofmt -l . && go vet ./... && golangci-lint run && go test -race ./...
    ```
 
 6. Sign in to Microsoft: `go run ./cmd/syncline login`. Tokens are per
@@ -340,8 +342,8 @@ Run all of these from the repository root.
 
 ### Before every commit
 
-```bash
-gofmt -l . && go vet ./... && golangci-lint run && go test -race ./...
+```console
+$ gofmt -l . && go vet ./... && golangci-lint run && go test -race ./...
 ```
 
 `gofmt -l .` must print nothing, and every other command must succeed.
