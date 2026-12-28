@@ -2,7 +2,8 @@
 
 The project follows test-driven development: every behavior starts as a
 failing test. Unit tests never touch the real network, clock or terminal, so
-they are fast and give the same result every time.
+they are fast and give the same result every time. A few end-to-end tests check that
+the whole program works.
 
 ```bash
 go test ./...          # all tests
@@ -87,9 +88,45 @@ its tests, can set them.
 `t.TempDir()` creates a fresh directory that Go deletes after the test. The
 token store tests write there and check the real file modes on disk.
 
+## End-to-end tests (`e2e`)
+
+These test what a user gets: they build `syncline`, run its commands, and work with
+the files in `~/OneDrive`. The program is the real one, wired by `main.go`. Only
+Microsoft's services are fake.
+
+```mermaid
+flowchart LR
+    test["Test"] -->|"runs commands,<br/>reads and writes files"| prog["syncline<br/>(another process)"]
+    prog -->|"HTTPS_PROXY"| proxy["network<br/>can go offline"]
+    proxy --> drive[("oneDrive<br/>in memory")]
+    test -->|"changes files as another<br/>device, checks the result"| drive
+    test -->|"cuts the connection"| proxy
+```
+
+- **How it reaches the fake OneDrive:** Go programs send their HTTPS connections to the
+  proxy in `HTTPS_PROXY`, and trust the certificates in `SSL_CERT_FILE`. So Syncline
+  needs no setting for another server, which could be misused to steal tokens.
+- **Nothing real is at risk:** each test has its own home folder, D-Bus and proxy, and
+  the proxy fails the test if the program asks for any other host.
+- **Every test also checks** that the access token goes only to Graph, that no secret is
+  in the log, and, with `-race`, that the program has no data races.
+- They take about 15 seconds. `go test ./internal/...` leaves them out.
+- `readSources` is there because Go repeats an old result if it sees no changes, and it
+  does not see that the program was built from other code.
+
+The fake OneDrive does what we know of the real one, so it cannot reveal where the real
+one is different.
+
+| File | What it has |
+|---|---|
+| [`e2e_test.go`](../e2e/e2e_test.go) | The tests |
+| [`syncline_test.go`](../e2e/syncline_test.go) | Builds and runs the program |
+| [`network_test.go`](../e2e/network_test.go) | The proxy |
+| [`onedrive_test.go`](../e2e/onedrive_test.go) | The fake OneDrive |
+
 ## Programs inside a test mount
 
-The end-to-end tests in `internal/mount` run real programs (`cp`, `mv`, `vim`)
+The tests in `internal/mount` run real programs (`cp`, `mv`, `vim`)
 in a mount served by the test process itself. Never set `cmd.Dir` to a folder in
 that mount, use `cd` in a shell script: the child would enter the folder while
 the parent is still blocked starting it and cannot answer, and both hang.

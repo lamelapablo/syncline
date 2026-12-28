@@ -347,6 +347,7 @@ Run all of these from the repository root.
 | Build a binary | `go build -o syncline ./cmd/syncline` |
 | Run all tests | `go test ./...` |
 | Run tests verbosely | `go test -v ./...` |
+| Run all but the end-to-end tests | `go test ./internal/...` |
 | Run one test | `go test -run 'TestRun/ls' ./internal/cli` |
 | Run tests with the race detector | `go test -race ./...` |
 | Test coverage summary | `go test -cover ./...` |

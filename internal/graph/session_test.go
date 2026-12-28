@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -236,5 +237,21 @@ func TestCancelSession(t *testing.T) {
 	defer srv.Close()
 	if err := sessionClient().CancelSession(context.Background(), srv.URL); err != nil {
 		t.Errorf("CancelSession() error = %v", err)
+	}
+}
+
+// Errors end up in the log, and whoever has the upload URL can use it.
+func TestSendSessionErrorsHideTheURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close() // so that connecting fails
+
+	c := &Client{HTTPClient: http.DefaultClient, RetryDelay: time.Millisecond}
+	_, err := c.SendSession(t.Context(), srv.URL+"/secret", strings.NewReader("content"), 7,
+		func(int64, bool) error { return nil })
+	if err == nil {
+		t.Fatal("got no error without a server")
+	}
+	if strings.Contains(err.Error(), "secret") {
+		t.Errorf("the error has the upload URL: %v", err)
 	}
 }
