@@ -27,11 +27,14 @@ const (
 // How long the service may take to answer.
 const (
 	answerTimeout = 5 * time.Second
-	freeTimeout   = time.Minute // it may go through the whole drive
+	walkTimeout   = time.Minute // it may go through the whole drive
 )
 
-// errNotFound is the D-Bus name of state.ErrNotFound.
-const errNotFound = interfaceName + ".Error.NotFound"
+// The D-Bus names of state.ErrNotFound and mount.ErrNoSpace.
+const (
+	errNotFound = interfaceName + ".Error.NotFound"
+	errNoSpace  = interfaceName + ".Error.NoSpace"
+)
 
 // ErrNotRunning means no Syncline answers on the bus.
 var ErrNotRunning = errors.New("syncline is not running")
@@ -40,6 +43,7 @@ var ErrNotRunning = errors.New("syncline is not running")
 type Service interface {
 	Status(ctx context.Context) (mount.Status, error)
 	Free(ctx context.Context, path string) (mount.Freed, error)
+	Keep(ctx context.Context, path string) (mount.Kept, error)
 	Files(ctx context.Context, path string) (map[string]mount.FileState, error)
 }
 
@@ -118,7 +122,7 @@ func (e exported) Status() (uploading, downloading []edits.Transfer, waiting []s
 // returns how many files that were, their size in bytes, and how many files
 // were left alone because they are being transferred.
 func (e exported) Free(path string) (files, bytes, busy int64, _ *dbus.Error) {
-	ctx, cancel := context.WithTimeout(context.Background(), freeTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), walkTimeout)
 	defer cancel()
 	freed, err := e.service.Free(ctx, path)
 	if err != nil {
@@ -127,8 +131,21 @@ func (e exported) Free(path string) (files, bytes, busy int64, _ *dbus.Error) {
 	return freed.Files, freed.Bytes, freed.Busy, nil
 }
 
+// Keep marks what is at path on the drive as always kept on this computer. It
+// returns how many files that is, how many of them will be downloaded now, and
+// the size of these in bytes.
+func (e exported) Keep(path string) (files, missing, bytes int64, _ *dbus.Error) {
+	ctx, cancel := context.WithTimeout(context.Background(), walkTimeout)
+	defer cancel()
+	kept, err := e.service.Keep(ctx, path)
+	if err != nil {
+		return 0, 0, 0, toBus(err)
+	}
+	return kept.Files, kept.Missing, kept.Bytes, nil
+}
+
 // Files returns the state of what is in the folder at path on the drive, by
-// name: "online", "local" or "syncing". The signal FilesChanged, with a list of
+// name: "online", "local", "always" or "syncing". The signal FilesChanged, with a list of
 // folders, says when to ask again.
 func (e exported) Files(path string) (map[string]mount.FileState, *dbus.Error) {
 	ctx, cancel := context.WithTimeout(context.Background(), answerTimeout)
@@ -144,6 +161,9 @@ func (e exported) Files(path string) (map[string]mount.FileState, *dbus.Error) {
 func toBus(err error) *dbus.Error {
 	if errors.Is(err, state.ErrNotFound) {
 		return dbus.NewError(errNotFound, []any{err.Error()})
+	}
+	if errors.Is(err, mount.ErrNoSpace) {
+		return dbus.NewError(errNoSpace, []any{err.Error()})
 	}
 	return dbus.MakeFailedError(err)
 }
@@ -161,6 +181,14 @@ func (b Bus) Free(ctx context.Context, path string) (mount.Freed, error) {
 	var f mount.Freed
 	err := b.call(ctx, "Free", []any{path}, &f.Files, &f.Bytes, &f.Busy)
 	return f, err
+}
+
+// Keep asks the running Syncline to always keep a file or folder on this
+// computer; see mount.Service.Keep.
+func (b Bus) Keep(ctx context.Context, path string) (mount.Kept, error) {
+	var k mount.Kept
+	err := b.call(ctx, "Keep", []any{path}, &k.Files, &k.Missing, &k.Bytes)
+	return k, err
 }
 
 // call calls a method of the running Syncline and stores what it returns in
@@ -182,6 +210,8 @@ func (b Bus) call(ctx context.Context, method string, args []any, results ...any
 			return ErrNotRunning
 		case errNotFound:
 			return state.ErrNotFound
+		case errNoSpace:
+			return mount.ErrNoSpace
 		}
 	}
 	if err != nil {

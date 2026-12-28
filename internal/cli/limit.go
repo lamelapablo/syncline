@@ -48,7 +48,7 @@ func (a *App) runLimit(ctx context.Context, args []string) int {
 	}
 	fmt.Fprintf(a.Stdout, "The limit is%s %s.\n", now, humanSize(limit))
 	if used > limit {
-		fmt.Fprintln(a.Stdout, "Within a minute or so, those used longest ago will be only on OneDrive.")
+		fmt.Fprintln(a.Stdout, "Within a minute or so, those used longest ago will be only on OneDrive, except what is always kept.")
 	}
 	return ExitOK
 }

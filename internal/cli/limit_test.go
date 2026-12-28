@@ -40,7 +40,7 @@ func TestLimit(t *testing.T) {
 			wantStdout: "Downloaded files take up 3.0 GB. The limit is now 20.0 GB.\n"},
 		{name: "set in two words", args: []string{"1.5", "gb"}, wantLimit: 3 << 29,
 			wantStdout: "Downloaded files take up 3.0 GB. The limit is now 1.5 GB.\n" +
-				"Within a minute or so, those used longest ago will be only on OneDrive.\n"},
+				"Within a minute or so, those used longest ago will be only on OneDrive, except what is always kept.\n"},
 		{name: "remove", args: []string{"none"}, limit: 10 << 30,
 			wantStdout: "Downloaded files take up 3.0 GB. There is no limit now.\n"},
 		{name: "not a size", args: []string{"lots"}, limit: 5, wantLimit: 5, wantCode: ExitUsage,

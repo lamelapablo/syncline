@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Menu adds "Free up space" to the context menu of Dolphin, KDE's file
+// Menu adds "Always keep on this device" and "Free up space" to the context menu of Dolphin, KDE's file
 // manager. Without KDE it has no effect.
 type Menu struct {
 	Dir string // where KDE looks for the user's menu entries
@@ -30,7 +30,7 @@ func DefaultMenuDir() (string, error) {
 	return filepath.Join(dir, "kio", "servicemenus"), nil
 }
 
-// Install adds the menu entry, or updates it.
+// Install adds the menu entries, or updates them.
 func (m *Menu) Install() error {
 	if err := os.MkdirAll(m.Dir, 0o755); err != nil {
 		return err
@@ -43,7 +43,7 @@ func (m *Menu) Install() error {
 	return os.Chmod(m.path(), 0o755)
 }
 
-// Uninstall removes the menu entry, if it is there.
+// Uninstall removes the menu entries, if they are there.
 func (m *Menu) Uninstall() error {
 	if err := os.Remove(m.path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -53,8 +53,8 @@ func (m *Menu) Uninstall() error {
 
 func (m *Menu) path() string { return filepath.Join(m.Dir, "syncline.desktop") }
 
-// menu returns the definition of the entry. KDE cannot limit it to one folder,
-// so it also appears outside OneDrive.
+// menu returns the definition of the entries. KDE cannot limit them to one
+// folder, so they also appear outside OneDrive.
 func menu(exe string) string {
 	// First as a quoted argument, then as text in a desktop file.
 	quoted := strings.NewReplacer(`\`, `\\`, `"`, `\"`, "`", "\\`", `$`, `\$`, `%`, `%%`).Replace(exe)
@@ -63,9 +63,14 @@ func menu(exe string) string {
 [Desktop Entry]
 Type=Service
 MimeType=application/octet-stream;inode/directory;
-Actions=free
+Actions=keep;free
 X-KDE-Protocols=file
 X-KDE-Priority=TopLevel
+
+[Desktop Action keep]
+Name=Always keep on this device (OneDrive)
+Icon=cloud-download
+Exec="` + quoted + `" keep --notify %F
 
 [Desktop Action free]
 Name=Free up space (OneDrive)

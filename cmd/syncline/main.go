@@ -95,6 +95,7 @@ func run() int {
 		Notify:     (&desktop.Notifier{Busctl: desktop.Busctl}).Notice,
 		Status:     ipc.Bus{}.Status,
 		Free:       ipc.Bus{}.Free,
+		Keep:       ipc.Bus{}.Keep,
 	}
 	return app.Run(ctx, os.Args[1:])
 }
@@ -163,7 +164,7 @@ func newMount(client *graph.Client, syncRoot, cacheDir string, settings config.F
 		svc.OnReady = func() {
 			ready()
 			if started, err := (ipc.Bus{}).Serve(svc); err != nil {
-				logger.Warn("'syncline status', 'syncline free' and the icons in Dolphin will not work", "err", err)
+				logger.Warn("'syncline status', 'free' and 'keep', and the icons in Dolphin will not work", "err", err)
 			} else {
 				server = started
 				svc.OnFilesChanged = func(folders []string) {

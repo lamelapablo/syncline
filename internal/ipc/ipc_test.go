@@ -51,7 +51,10 @@ type fakeService struct {
 	status func() (mount.Status, error)
 	free   func(path string) (mount.Freed, error)
 	files  func(path string) (map[string]mount.FileState, error)
+	keep   func(path string) (mount.Kept, error)
 }
+
+func (f fakeService) Keep(_ context.Context, path string) (mount.Kept, error) { return f.keep(path) }
 
 func (f fakeService) Files(_ context.Context, path string) (map[string]mount.FileState, error) {
 	return f.files(path)
@@ -91,6 +94,34 @@ func TestFree(t *testing.T) {
 	}
 	if _, err := bus.Free(ctx, "/bad"); err == nil || !strings.Contains(err.Error(), "disk on fire") {
 		t.Errorf("Free(bad) error = %v, want the service's", err)
+	}
+}
+
+func TestKeep(t *testing.T) {
+	bus := Bus{Address: startBus(t)}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	want := mount.Kept{Files: 3, Missing: 2, Bytes: 5 << 30}
+	server, err := bus.Serve(fakeService{keep: func(path string) (mount.Kept, error) {
+		switch path {
+		case "/Año 1":
+			return want, nil
+		case "/missing":
+			return mount.Kept{}, state.ErrNotFound
+		}
+		return mount.Kept{}, fmt.Errorf("keeping it: %w", mount.ErrNoSpace)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = server.Close() }()
+	if got, err := bus.Keep(ctx, "/Año 1"); err != nil || got != want {
+		t.Errorf("Keep() = %+v, %v; want %+v", got, err, want)
+	}
+	for path, want := range map[string]error{"/missing": state.ErrNotFound, "/huge": mount.ErrNoSpace} {
+		if _, err := bus.Keep(ctx, path); !errors.Is(err, want) {
+			t.Errorf("Keep(%s) error = %v, want %v", path, err, want)
+		}
 	}
 }
 
