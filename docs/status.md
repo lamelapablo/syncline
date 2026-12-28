@@ -180,11 +180,15 @@ Suggested order, each with TDD and its own commit:
 2. ~~An Arch package with the program and Dolphin's plugin.~~ Done
    (`packaging/arch`). It builds the checkout it is in. Dolphin's menu entries still
    come from `syncline service install`, because they belong to each user.
-3. A release workflow that runs on a version tag. A binary to download must come
-   with the licenses of the Go libraries inside it. Then the package can go to the AUR,
-   building the release instead of the checkout.
+3. ~~A release workflow that runs on a version tag.~~ Done: see
+   [`releasing.md`](releasing.md). Rehearsed on GitHub (2026-12-28) with a draft; no
+   version is published yet, and `CHANGELOG.md` has the notes for `v0.1.0`.
 4. Make the repository public, and turn on private vulnerability reporting
-   (Settings → Security), which `SECURITY.md` relies on.
+   (Settings → Security), which `SECURITY.md` relies on. Before that, confirm that
+   the logo's design may be used: its author or tool is not recorded.
+5. Tag `v0.1.0`, and explain in the README how to install the package from the
+   releases page.
+6. Send the package to the AUR, building the release instead of the checkout.
 
 ## Later stages
 

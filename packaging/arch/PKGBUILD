@@ -27,6 +27,8 @@ makedepends=('git' 'go' 'kio' 'qt6-base')
 checkdepends=('dbus')
 optdepends=('dolphin: icons for the state of files, and menu entries')
 install=syncline.install
+# Arch builds a second package for debuggers by default. Few people need it.
+options=('!debug')
 source=("$pkgname::git+file://$_repo")
 sha256sums=('SKIP')
 
