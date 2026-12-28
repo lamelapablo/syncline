@@ -129,7 +129,6 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 			}
 		}()
 
-		uploader := &edits.Uploader{Edits: localEdits, Remote: client, Delay: edits.DefaultDelay}
 		stopServing := func() error { return nil }
 		defer func() { _ = stopServing() }() // the bus notices anyway when we end
 
@@ -138,20 +137,20 @@ func newMount(client *graph.Client, syncRoot string) cli.MountFunc {
 			State:     store,
 			Refresher: &meta.Refresher{Remote: client, State: store},
 			Cache:     contents,
-			Uploader:  uploader,
+			Uploader:  &edits.Uploader{Edits: localEdits, Remote: client, Delay: edits.DefaultDelay},
 			Notifier:  &desktop.Notifier{Busctl: desktop.Busctl},
 			Logger:    logger,
-			OnReady: func() {
-				ready()
-				if stop, err := (ipc.Bus{}).Serve(uploader.Status); err != nil {
-					logger.Warn("'syncline status' will not work", "err", err)
-				} else {
-					stopServing = stop
-				}
-				if err := systemd.NotifyReady(os.Getenv("NOTIFY_SOCKET")); err != nil {
-					logger.Warn("systemd does not know that the service is ready", "err", err)
-				}
-			},
+		}
+		svc.OnReady = func() {
+			ready()
+			if stop, err := (ipc.Bus{}).Serve(svc.Status); err != nil {
+				logger.Warn("'syncline status' will not work", "err", err)
+			} else {
+				stopServing = stop
+			}
+			if err := systemd.NotifyReady(os.Getenv("NOTIFY_SOCKET")); err != nil {
+				logger.Warn("systemd does not know that the service is ready", "err", err)
+			}
 		}
 		return svc.Run(ctx)
 	}

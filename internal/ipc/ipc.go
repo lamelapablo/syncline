@@ -11,10 +11,12 @@ import (
 	"github.com/godbus/dbus/v5"
 
 	"github.com/lamelapablo/syncline/internal/edits"
+	"github.com/lamelapablo/syncline/internal/mount"
 )
 
-// How to find Syncline on the bus. The 1 is the version of the interface: an
-// incompatible one would get a 2, so that old programs do not misread it.
+// How to find Syncline on the bus. The 1 is the version of the interface: once
+// Syncline has releases, an incompatible one gets a 2, so that old programs do
+// not misread it.
 const (
 	busName       = "io.github.lamelapablo.Syncline1"
 	objectPath    = dbus.ObjectPath("/io/github/lamelapablo/Syncline1")
@@ -28,7 +30,7 @@ const answerTimeout = 5 * time.Second
 var ErrNotRunning = errors.New("syncline is not running")
 
 // StatusFunc returns what Syncline is doing.
-type StatusFunc func(ctx context.Context) (edits.Status, error)
+type StatusFunc func(ctx context.Context) (mount.Status, error)
 
 // Bus is a D-Bus. Its zero value is the user's.
 type Bus struct {
@@ -75,37 +77,37 @@ type service struct {
 	status StatusFunc
 }
 
-// Status returns the uploads under way, as name, bytes sent and size, and the
-// names of the files that wait.
-func (s service) Status() ([]edits.Transfer, []string, *dbus.Error) {
+// Status returns the uploads and the downloads under way, as name, bytes done
+// and size, and the names of the files that wait to be uploaded.
+func (s service) Status() (uploading, downloading []edits.Transfer, waiting []string, _ *dbus.Error) {
 	ctx, cancel := context.WithTimeout(context.Background(), answerTimeout)
 	defer cancel()
 	st, err := s.status(ctx)
 	if err != nil {
-		return nil, nil, dbus.MakeFailedError(err)
+		return nil, nil, nil, dbus.MakeFailedError(err)
 	}
-	return st.Uploading, st.Waiting, nil
+	return st.Uploading, st.Downloading, st.Waiting, nil
 }
 
 // Status asks the running Syncline what it is doing.
-func (b Bus) Status(ctx context.Context) (edits.Status, error) {
+func (b Bus) Status(ctx context.Context) (mount.Status, error) {
 	conn, err := b.connect(ctx)
 	if err != nil {
-		return edits.Status{}, err
+		return mount.Status{}, err
 	}
 	defer func() { _ = conn.Close() }() // the answer is what matters
 
-	var st edits.Status
+	var st mount.Status
 	err = conn.Object(busName, objectPath).
 		CallWithContext(ctx, interfaceName+".Status", dbus.FlagNoAutoStart).
-		Store(&st.Uploading, &st.Waiting)
+		Store(&st.Uploading, &st.Downloading, &st.Waiting)
 	var busErr dbus.Error
 	if errors.As(err, &busErr) &&
 		(busErr.Name == "org.freedesktop.DBus.Error.ServiceUnknown" || busErr.Name == "org.freedesktop.DBus.Error.NameHasNoOwner") {
-		return edits.Status{}, ErrNotRunning
+		return mount.Status{}, ErrNotRunning
 	}
 	if err != nil {
-		return edits.Status{}, fmt.Errorf("asking Syncline: %w", err)
+		return mount.Status{}, fmt.Errorf("asking Syncline: %w", err)
 	}
 	return st, nil
 }

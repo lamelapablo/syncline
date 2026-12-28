@@ -17,10 +17,10 @@ type Status struct {
 	Waiting   []string // names of the files with changes still to be uploaded
 }
 
-// Transfer is an upload under way.
+// Transfer is an upload or a download under way.
 type Transfer struct {
 	Name string
-	Sent int64 // bytes that have arrived; small files go from 0 to done
+	Done int64 // bytes that have arrived; small uploads go from 0 to the end
 	Size int64
 }
 
@@ -72,7 +72,7 @@ func (p *progress) set(j *job, sent int64) {
 	if p.active == nil {
 		p.active = make(map[string]Transfer)
 	}
-	p.active[j.p.ItemID] = Transfer{Name: j.item.Name, Sent: sent, Size: j.size}
+	p.active[j.p.ItemID] = Transfer{Name: j.item.Name, Done: sent, Size: j.size}
 }
 
 func (p *progress) remove(j *job) {

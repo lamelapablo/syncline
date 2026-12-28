@@ -28,7 +28,7 @@ Commands:
   whoami       show the signed-in account
   ls [path]    list files in a OneDrive folder (default: /)
   mount        show OneDrive in ~/OneDrive, downloading files when opened
-  status       show what is being uploaded
+  status       show what is being uploaded and downloaded
   service install | uninstall
                keep it mounted in the background, from login
   help         show this help

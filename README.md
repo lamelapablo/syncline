@@ -24,7 +24,7 @@ syncline login        # sign in to your Microsoft account
 syncline whoami       # show the signed-in account
 syncline ls [path]    # list files in a OneDrive folder (default: /)
 syncline mount        # show OneDrive in ~/OneDrive until Ctrl+C
-syncline status       # show what is being uploaded
+syncline status       # show what is being uploaded and downloaded
 syncline service install     # keep it mounted in the background, from login
 syncline service uninstall   # stop that and remove it
 syncline help         # show help
@@ -58,8 +58,8 @@ file also changed on OneDrive, both versions are kept, yours as
 `name (conflict YYYY-MM-DD).ext`, and a desktop notification tells you. Plasma
 shows those by itself; without a desktop you need a program such as `dunst`.
 
-`syncline status` shows the progress of the uploads and what is waiting. To follow
-it: `watch -n 1 syncline status`.
+`syncline status` shows the progress of uploads and downloads, and what is
+waiting to be uploaded. To follow it: `watch -n 1 syncline status`.
 
 Renaming, deleting and creating folders happen on OneDrive at once, so they
 need a connection. Deleted files go to OneDrive's recycle bin.

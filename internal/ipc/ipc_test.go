@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lamelapablo/syncline/internal/edits"
+	"github.com/lamelapablo/syncline/internal/mount"
 )
 
 // startBus runs a private D-Bus, so the tests never touch the user's.
@@ -51,20 +52,21 @@ func TestStatus(t *testing.T) {
 
 	// The service answers in other goroutines, hence the atomic.
 	type answer struct {
-		status edits.Status
+		status mount.Status
 		err    error
 	}
 	var next atomic.Pointer[answer]
-	stop, err := bus.Serve(func(context.Context) (edits.Status, error) {
+	stop, err := bus.Serve(func(context.Context) (mount.Status, error) {
 		a := next.Load()
 		return a.status, a.err
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []edits.Status{
+	for _, want := range []mount.Status{
 		{},
-		{Uploading: []edits.Transfer{{Name: "Año.iso", Sent: 5 << 30, Size: 6 << 30}}, Waiting: []string{"a", "b"}},
+		{Uploading: []edits.Transfer{{Name: "Año.iso", Done: 5 << 30, Size: 6 << 30}},
+			Downloading: []edits.Transfer{{Name: "b.iso", Done: 1, Size: 2}}, Waiting: []string{"a", "b"}},
 	} {
 		next.Store(&answer{status: want})
 		got, err := bus.Status(ctx)

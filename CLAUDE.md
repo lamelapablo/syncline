@@ -182,4 +182,4 @@ and removed; it remains in the git history.
    C++/Qt plugin, and context menu actions.
 8. GUI frontend: system tray icon with the progress of uploads and downloads
    ("uploading big.iso, 45 %"), as on Windows. The D-Bus API
-   reports uploads already; downloads are missing.
+   reports both already.

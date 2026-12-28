@@ -9,6 +9,7 @@ import (
 
 	"github.com/lamelapablo/syncline/internal/edits"
 	"github.com/lamelapablo/syncline/internal/ipc"
+	"github.com/lamelapablo/syncline/internal/mount"
 )
 
 func TestStatus(t *testing.T) {
@@ -19,7 +20,7 @@ func TestStatus(t *testing.T) {
 	tests := []struct {
 		name       string
 		args       []string
-		status     edits.Status
+		status     mount.Status
 		err        error
 		wantCode   int
 		wantStdout string
@@ -28,9 +29,9 @@ func TestStatus(t *testing.T) {
 		{name: "nothing to do", wantStdout: "OneDrive is mounted on /home/ada/OneDrive.\nEverything is uploaded.\n"},
 		{
 			name: "uploading and waiting",
-			status: edits.Status{
+			status: mount.Status{
 				Uploading: []edits.Transfer{
-					{Name: "big.iso", Sent: 141557760, Size: 314572800},
+					{Name: "big.iso", Done: 141557760, Size: 314572800},
 					{Name: "empty", Size: 0},
 				},
 				Waiting: []string{"a.txt", "b.txt"},
@@ -44,8 +45,16 @@ func TestStatus(t *testing.T) {
 				"  b.txt\n",
 		},
 		{
+			name:   "downloading",
+			status: mount.Status{Downloading: []edits.Transfer{{Name: "film.mkv", Done: 1 << 20, Size: 4 << 20}}},
+			wantStdout: "OneDrive is mounted on /home/ada/OneDrive.\n" +
+				"Downloading:\n" +
+				"   25 %  film.mkv (1.0 MB of 4.0 MB)\n" +
+				"Everything is uploaded.\n",
+		},
+		{
 			name:   "many waiting",
-			status: edits.Status{Waiting: many},
+			status: mount.Status{Waiting: many},
 			wantStdout: "OneDrive is mounted on /home/ada/OneDrive.\n" +
 				"Waiting to be uploaded: 12\n" +
 				"  f00\n  f01\n  f02\n  f03\n  f04\n  f05\n  f06\n  f07\n  f08\n  f09\n  and 2 more\n",
@@ -61,7 +70,7 @@ func TestStatus(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			app := &App{Stdout: &stdout, Stderr: &stderr, SyncRoot: "/home/ada/OneDrive",
-				Status: func(context.Context) (edits.Status, error) { return tt.status, tt.err }}
+				Status: func(context.Context) (mount.Status, error) { return tt.status, tt.err }}
 			if code := app.Run(context.Background(), append([]string{"status"}, tt.args...)); code != tt.wantCode {
 				t.Errorf("exit code = %d, want %d", code, tt.wantCode)
 			}

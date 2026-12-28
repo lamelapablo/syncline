@@ -30,7 +30,7 @@ func TestStatus(t *testing.T) {
 		case 1:
 			check("at the start", Status{Uploading: []Transfer{uploading}, Waiting: []string{"a.txt", "b.txt"}})
 		case 4:
-			uploading.Sent = 12 // three fragments of 4 bytes
+			uploading.Done = 12 // three fragments of 4 bytes
 			check("in the middle", Status{Uploading: []Transfer{uploading}, Waiting: []string{"a.txt", "b.txt"}})
 			return errors.New("offline")
 		}

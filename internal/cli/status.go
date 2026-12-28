@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/lamelapablo/syncline/internal/edits"
 	"github.com/lamelapablo/syncline/internal/ipc"
 )
 
@@ -26,19 +27,10 @@ func (a *App) runStatus(ctx context.Context, args []string) int {
 	}
 
 	fmt.Fprintf(a.Stdout, "OneDrive is mounted on %s.\n", a.SyncRoot)
+	a.printTransfers("Downloading", s.Downloading)
+	a.printTransfers("Uploading", s.Uploading)
 	if len(s.Uploading) == 0 && len(s.Waiting) == 0 {
 		fmt.Fprintln(a.Stdout, "Everything is uploaded.")
-		return ExitOK
-	}
-	if len(s.Uploading) > 0 {
-		fmt.Fprintln(a.Stdout, "Uploading:")
-		for _, t := range s.Uploading {
-			percent := int64(0)
-			if t.Size > 0 {
-				percent = 100 * t.Sent / t.Size
-			}
-			fmt.Fprintf(a.Stdout, "  %3d %%  %s (%s of %s)\n", percent, t.Name, humanSize(t.Sent), humanSize(t.Size))
-		}
 	}
 	if len(s.Waiting) > 0 {
 		fmt.Fprintf(a.Stdout, "Waiting to be uploaded: %d\n", len(s.Waiting))
@@ -50,4 +42,18 @@ func (a *App) runStatus(ctx context.Context, args []string) int {
 		}
 	}
 	return ExitOK
+}
+
+func (a *App) printTransfers(title string, transfers []edits.Transfer) {
+	if len(transfers) == 0 {
+		return
+	}
+	fmt.Fprintln(a.Stdout, title+":")
+	for _, t := range transfers {
+		percent := int64(0)
+		if t.Size > 0 {
+			percent = 100 * t.Done / t.Size
+		}
+		fmt.Fprintf(a.Stdout, "  %3d %%  %s (%s of %s)\n", percent, t.Name, humanSize(t.Done), humanSize(t.Size))
+	}
 }

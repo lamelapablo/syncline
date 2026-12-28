@@ -197,19 +197,26 @@ sequenceDiagram
     participant B as D-Bus (user)
     participant M as syncline mount
     participant U as edits.Uploader
+    participant K as cache.Cache
 
     M->>B: take the name io.github.lamelapablo.Syncline1
     Note over U: before each fragment:<br/>progress.set(bytes that arrived)
+    Note over K: with each piece received:<br/>download.Write(piece)
     C->>B: Status()
     B->>M: Status()
     M->>U: Status(ctx)
-    U-->>M: uploading (name, sent, size), waiting (names)
+    U-->>M: uploading (name, done, size), waiting (names)
+    M->>K: Downloads()
+    K-->>M: downloading (ID, received)
+    Note over M: the state knows<br/>the name and size
     M-->>C: answer
     C-->>C: "45 %  big.iso"
 ```
 
 - **No name on the bus means no Syncline running** (`ErrNotRunning`).
-- **The progress moves in steps of 10 MiB**, the size of a fragment. Smaller
+- **Uploads move in steps of 10 MiB**, the size of a fragment. Smaller
   files are sent whole, so they go from 0 % to done.
+- **Downloads are counted as they arrive**, however many programs wait for the
+  same one.
 - **Without Go:** `busctl --user call io.github.lamelapablo.Syncline1
   /io/github/lamelapablo/Syncline1 io.github.lamelapablo.Syncline1 Status`.

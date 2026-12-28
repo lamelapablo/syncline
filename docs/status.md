@@ -5,7 +5,7 @@ first when picking the project up, on any machine. Update it at the end of
 every task that changes what works, what is known to be broken, or what
 comes next.
 
-_Last updated: 2026-12-26._
+_Last updated: 2026-12-27._
 
 ## Current state
 
@@ -20,7 +20,7 @@ and sends to OneDrive what is created, edited, renamed or deleted there.
 | `syncline whoami` | Works. |
 | `syncline ls [path]` | Works. Lists one OneDrive folder through Graph. |
 | `syncline mount` | Works, with changes in both directions. Ctrl+C unmounts. |
-| `syncline status` | Works. Shows the progress of uploads and what is waiting. |
+| `syncline status` | Works. Shows the progress of uploads and downloads, and what is waiting. |
 | `syncline service install` / `uninstall` | Works. Runs `mount` in the background from login (systemd). |
 
 ## Verified against the real account
@@ -79,6 +79,8 @@ files, 838 folders), not only in unit tests:
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - Conflict notifications on Plasma.
+- The progress of a real download in `syncline status`. Tested with a fake
+  drive.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
@@ -102,8 +104,8 @@ files, 838 folders), not only in unit tests:
   delta.
 - **Changes made on OneDrive take up to a minute** to arrive, the refresh
   interval. Open Dolphin windows then update; other file managers may need F5.
-- **No progress output** while a large file downloads on first open; the
-  program that opened it simply waits.
+- While a large file downloads on first open, the program that opened it simply
+  waits. Only `syncline status` shows the progress.
 - **No cache size limit:** opened files stay in `~/.cache/syncline` until
   their content changes on OneDrive or they are deleted there.
 - **On WSL the service does not keep Linux running:** Windows may shut it down
