@@ -198,6 +198,17 @@ Suggested order, each with TDD and its own commit:
    with Shelly, put it first in the README, and update the AUR from the release
    workflow. A `pacman` repository of our own was considered and left aside.
 
+## Next: a safer way to change the code
+
+Decided on 2026-12-28, now that others may use Syncline:
+
+1. ~~Changes go through pull requests, and `main` and version tags are protected.
+   CodeQL looks for security problems.~~ Done.
+2. End-to-end tests: the real `syncline` program against a fake OneDrive over HTTP, which
+   can also fail on purpose. Today's tests replace OneDrive inside the same process.
+3. The same against the real OneDrive before each version, with an account only for tests.
+4. A reviewer bot for pull requests. Not chosen yet.
+
 ## Later stages
 
 See the roadmap in [`CLAUDE.md`](../CLAUDE.md): a GUI.
