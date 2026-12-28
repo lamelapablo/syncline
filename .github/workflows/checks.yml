@@ -22,8 +22,10 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
         with:
-          go-version-file: go.mod
-          check-latest: true # for the security fixes of Go itself
+          # Not the version in go.mod, which is only the oldest that works: it
+          # lacks the latest security fixes of Go itself.
+          go-version: stable
+          check-latest: true
       - name: Install FUSE and D-Bus
         run: sudo apt-get update && sudo apt-get install -y fuse3 dbus
       # The tests skip what needs them if they are missing.
