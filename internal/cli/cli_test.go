@@ -84,3 +84,13 @@ func checkOutput(t *testing.T, stream, got, want string) {
 		t.Errorf("%s = %q, want it to contain %q", stream, got, want)
 	}
 }
+
+func TestVersion(t *testing.T) {
+	for _, arg := range []string{"version", "--version"} {
+		var stdout, stderr bytes.Buffer
+		app := &App{Stdout: &stdout, Stderr: &stderr, Version: "v1.2.3"}
+		if code := app.Run(context.Background(), []string{arg}); code != ExitOK || stdout.String() != "syncline v1.2.3\n" {
+			t.Errorf("%s: exit code %d, stdout %q; want the version", arg, code, &stdout)
+		}
+	}
+}

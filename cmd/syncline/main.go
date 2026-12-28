@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"syscall"
 
 	"github.com/lamelapablo/syncline/internal/auth"
@@ -23,6 +24,11 @@ import (
 	"github.com/lamelapablo/syncline/internal/state"
 	"github.com/lamelapablo/syncline/internal/systemd"
 )
+
+// version is set by packages, which build without the Git repository:
+//
+//	go build -ldflags "-X main.version=v1.2.3"
+var version string
 
 func main() {
 	os.Exit(run())
@@ -79,6 +85,7 @@ func run() int {
 	tokens := auth.NewFileStore(tokenPath)
 	graphClient := graph.NewClient(auth.NewTokenSource(authClient, tokens))
 
+	buildInfo, _ := debug.ReadBuildInfo() // nil if there is none
 	app := &cli.App{
 		Stdout:   os.Stdout,
 		Stderr:   os.Stderr,
@@ -86,6 +93,7 @@ func run() int {
 		Tokens:   tokens,
 		Graph:    graphClient,
 		Mount:    newMount(graphClient, syncRoot, cacheDir, settings),
+		Version:  versionOf(version, buildInfo),
 		SyncRoot: syncRoot,
 
 		Background: &systemd.Installer{UnitDir: unitDir, Exe: exe, Systemctl: systemd.Systemctl},
@@ -98,6 +106,18 @@ func run() int {
 		Keep:       ipc.Bus{}.Keep,
 	}
 	return app.Run(ctx, os.Args[1:])
+}
+
+// versionOf returns the version set when linking or else the one that Go
+// records, which it takes from the Git tag and commit.
+func versionOf(linked string, info *debug.BuildInfo) string {
+	if linked != "" {
+		return linked
+	}
+	if info != nil && info.Main.Version != "" {
+		return info.Main.Version
+	}
+	return "unknown"
 }
 
 // stopSignals returns the signals that end the program cleanly: Ctrl+C,

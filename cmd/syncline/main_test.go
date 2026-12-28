@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"os/signal"
+	"runtime/debug"
 	"syscall"
 	"testing"
 	"time"
@@ -33,6 +34,24 @@ func TestStopSignalsUnderNohup(t *testing.T) {
 	for _, sig := range stopSignals() {
 		if sig == syscall.SIGHUP {
 			t.Error("SIGHUP stops the program, want it ignored under nohup")
+		}
+	}
+}
+
+func TestVersionOf(t *testing.T) {
+	built := func(version string) *debug.BuildInfo { return &debug.BuildInfo{Main: debug.Module{Version: version}} }
+	for _, tt := range []struct {
+		linked string
+		info   *debug.BuildInfo
+		want   string
+	}{
+		{"v1.2.3", built("(devel)"), "v1.2.3"}, // a package, built without Git
+		{"", built("v1.2.4-0.20261227-abc"), "v1.2.4-0.20261227-abc"},
+		{"", built(""), "unknown"},
+		{"", nil, "unknown"},
+	} {
+		if got := versionOf(tt.linked, tt.info); got != tt.want {
+			t.Errorf("versionOf(%q, %v) = %q, want %q", tt.linked, tt.info, got, tt.want)
 		}
 	}
 }

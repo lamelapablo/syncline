@@ -43,6 +43,7 @@ Commands:
   service install | uninstall
                keep it mounted in the background, from login, and
                add entries to Dolphin's menu
+  version      show the version
   help         show this help
 `
 
@@ -78,6 +79,7 @@ type App struct {
 	Free   func(ctx context.Context, path string) (mount.Freed, error) // used by free
 	Keep   func(ctx context.Context, path string) (mount.Kept, error)  // used by keep
 
+	Version  string // of this program
 	SyncRoot string // local sync folder, shown in messages
 
 	Location *time.Location // time zone for displayed times; time.Local if nil
@@ -95,6 +97,9 @@ func (a *App) Run(ctx context.Context, args []string) int {
 	switch cmd, rest := args[0], args[1:]; cmd {
 	case "help", "-h", "--help":
 		fmt.Fprint(a.Stdout, usageText)
+		return ExitOK
+	case "version", "--version":
+		fmt.Fprintln(a.Stdout, "syncline "+a.Version)
 		return ExitOK
 	case "login":
 		return a.runLogin(ctx, rest)
