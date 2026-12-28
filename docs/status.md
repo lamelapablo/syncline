@@ -21,7 +21,7 @@ and sends to OneDrive what is created, edited, renamed or deleted there.
 | `syncline ls [path]` | Works. Lists one OneDrive folder through Graph. |
 | `syncline mount` | Works, with changes in both directions. Ctrl+C unmounts. |
 | `syncline status` | Works. Shows the progress of uploads and downloads, and what is waiting. |
-| `syncline free <path>...` | Works. Deletes downloaded copies, keeping the files on OneDrive. Also in Dolphin's menu (new). |
+| `syncline free <path>...` | Works. Deletes downloaded copies, keeping the files on OneDrive. Also in Dolphin's menu. |
 | `syncline service install` / `uninstall` | Works. Runs `mount` in the background from login (systemd). |
 
 ## Verified against the real account
@@ -75,6 +75,9 @@ files, 838 folders), not only in unit tests:
 - `syncline status` (2026-12-27, WSL2) showed the progress of a 411 MB download.
 - `syncline free` (2026-12-27, WSL2) freed a 411 MB video, which stayed in the
   folder and on OneDrive.
+- *Free up space* in Dolphin's menu (2026-12-27, WSL2, Dolphin 26.12): it freed a
+  file and `dunst` showed the result. KDE does not run it if the path of
+  `syncline` itself contains a `%`.
 
 **Not verified yet:**
 
@@ -83,9 +86,6 @@ files, 838 folders), not only in unit tests:
   programs (cp, mv, rm, sed, vim) and FUSE mounts, but a fake server.
 - Whether `CreateFile` refuses a taken name on the real OneDrive.
 - Conflict notifications on Plasma.
-- *Free up space* clicked in Dolphin itself. Tested with KDE's own menu library
-  (KIO 6.33): it appears for files and folders, and passes their names correctly.
-  KIO does not run it if the path of `syncline` itself contains a `%`.
 - Continuing a large upload after losing the connection, on the real OneDrive.
 - Saving from KDE programs and LibreOffice.
 - A work or school account (its tenant may need admin consent first).
