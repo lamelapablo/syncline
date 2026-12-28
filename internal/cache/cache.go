@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // Downloader fetches a file's content. *graph.Client implements it.
@@ -35,6 +36,7 @@ const tempPrefix = ".tmp-"
 type Cache struct {
 	Dir    string
 	Remote Downloader
+	Now    func() time.Time // time.Now if nil
 
 	mu       sync.Mutex
 	inflight map[string]*download // by content path
@@ -99,6 +101,7 @@ func (c *Cache) Has(id, ctag string) bool {
 func (c *Cache) Get(ctx context.Context, id, ctag string) (string, error) {
 	path := c.contentPath(id, ctag)
 	if _, err := os.Stat(path); err == nil {
+		c.touch(path)
 		return path, nil
 	}
 
@@ -116,6 +119,7 @@ func (c *Cache) Get(ctx context.Context, id, ctag string) (string, error) {
 		c.mu.Lock()
 		delete(c.inflight, path)
 		if dl.err == nil {
+			c.touch(path)
 			c.markChanged(id)
 		}
 		c.mu.Unlock()
@@ -203,6 +207,7 @@ func (c *Cache) Adopt(id, ctag, src string) error {
 	if err := os.Rename(src, path); err != nil {
 		return err
 	}
+	c.touch(path)
 	c.mu.Lock()
 	c.markChanged(id)
 	c.mu.Unlock()
