@@ -204,8 +204,11 @@ Decided on 2026-12-28, now that others may use Syncline:
 
 1. ~~Changes go through pull requests, and `main` and version tags are protected.
    CodeQL looks for security problems.~~ Done.
-2. End-to-end tests: the real `syncline` program against a fake OneDrive over HTTP, which
-   can also fail on purpose. Today's tests replace OneDrive inside the same process.
+2. ~~End-to-end tests: the real `syncline` program against a fake OneDrive, which can also
+   fail on purpose.~~ Done, in `e2e/` (see [testing](testing.md)): signing in, opening,
+   creating, editing, renaming, moving and deleting files, changes from another device,
+   a conflict, a lost connection, and a restart with changes not sent yet. Not covered:
+   `free`, `keep` and `limit`, and the refresh every minute.
 3. The same against the real OneDrive before each version, with an account only for tests.
 4. A reviewer bot for pull requests. Not chosen yet.
 
