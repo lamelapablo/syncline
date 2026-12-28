@@ -6,6 +6,10 @@
 
 A two-way OneDrive sync client for Linux, written in Go.
 
+[![Latest version](https://img.shields.io/github/v/release/lamelapablo/syncline)](https://github.com/lamelapablo/syncline/releases/latest)
+[![Checks](https://github.com/lamelapablo/syncline/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/lamelapablo/syncline/actions/workflows/checks.yml?query=branch%3Amain)
+[![License](https://img.shields.io/github/license/lamelapablo/syncline)](LICENSE)
+
 </div>
 
 > **Status:** early development. `syncline mount` shows your whole OneDrive
